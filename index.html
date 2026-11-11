@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Avaliação de Pares 3DS - Sistema AUTORIZA_CESF</title>
+    <link rel="stylesheet" href="style.css">
+
+    <!-- Firebase SDKs Compat (v8) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+</head>
+
+<body>
+    <header>
+        <div class="logo-container">
+            <img src="logo_cesf.jpg" alt="Logo CESF" onerror="this.style.display='none'">
+            <div class="title-container">
+                <h1>Colégio Estadual Sagrada Família</h1>
+                <p>3º DS - Programação Backend | Prof. Marcelo</p>
+            </div>
+        </div>
+        <button class="btn-admin" id="btnAdminAccess">Área do Professor</button>
+    </header>
+
+    <main>
+        <!-- Tela 1: Escolha do Aluno -->
+        <div class="card" id="cardLogin">
+            <h2>Avaliação de Desempenho de Pares</h2>
+            <p style="margin-bottom: 20px; color: #666;">
+                Selecione seu nome para avaliar a participação individual dos colegas da sua equipe no projeto <strong>AUTORIZA_CESF</strong>.
+            </p>
+
+            <div class="form-group">
+                <label for="studentSelect">Seu Nome:</label>
+                <select id="studentSelect">
+                    <option value="">-- Selecione seu nome --</option>
+                </select>
+            </div>
+            <button class="btn-primary" id="btnStartPeerEval">Iniciar Avaliação</button>
+        </div>
+
+        <!-- Tela 2: Formulário de Avaliação de Pares -->
+        <div class="card" id="cardPeerEval" style="display: none;">
+            <h2 id="studentGreeting" style="margin-bottom: 10px; border-bottom: 2px solid var(--border-color); padding-bottom: 10px;"></h2>
+            <p id="teamInfo" style="margin-bottom: 20px; font-weight: 600; color: var(--primary-color);"></p>
+
+            <form id="peerEvalForm">
+                <div id="peersContainer"></div>
+                <button type="submit" class="btn-primary" style="margin-top: 20px;">Enviar Avaliação de Pares</button>
+            </form>
+        </div>
+
+        <!-- Tela 3: Sucesso -->
+        <div class="card" id="cardSuccess" style="display: none; text-align: center;">
+            <h2 style="color: #27ae60; margin-bottom: 15px;">Avaliação Concluída!</h2>
+            <p>Sua avaliação sobre o desempenho da equipe foi gravada com sucesso.</p>
+            <p style="margin-top: 10px; color: #7f8c8d;">Obrigado pela sua colaboração no projeto AUTORIZA_CESF.</p>
+        </div>
+    </main>
+
+    <script type="module" src="script.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,799 @@
+// ==========================================
+// 1. CONFIGURAÇÃO DO FIREBASE (v13 Modular)
+// ==========================================
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
+import { getDatabase, ref, get, child, set, remove } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA9y0tW7OH3hXPJD1RZsIntBb76KOYZxvA",
+  authDomain: "prova-1ds-trim3-b1.firebaseapp.com",
+  databaseURL: "https://prova-1ds-trim3-b1-default-rtdb.firebaseio.com",
+  projectId: "prova-1ds-trim3-b1",
+  storageBucket: "prova-1ds-trim3-b1.firebasestorage.app",
+  messagingSenderId: "266741572349",
+  appId: "1:266741572349:web:c4bcd4e8388585e21fd494"
+};
+
+const app = initializeApp(firebaseConfig);
+const database = getDatabase(app);
+
+// Nó isolado no banco reutilizado
+const DB_NODE = "PROVA_3DS_TRIM3_B2";
+
+// ==========================================
+// 2. LISTA OFICIAL DE ESTUDANTES (3DS CESF - 33 ALUNOS)
+// ==========================================
+const studentList = [
+  "Bruno Matheus", "Cézar Kupka", "Dafny Aparecida", "Daniel Eduardo",
+  "Davi da Silva", "Eduardo Rafael", "Gabriela Augusto", "Gabriel Almeida",
+  "Gabriel Kaminski", "Gustavo Iavorski", "Gustavo Matheus", "Heidrick Ribeiro",
+  "João Cordeiro", "João Matheus", "João Vitor", "Julia Miranda",
+  "Julio Cezar", "Kaio Ariel", "Larissa Silva", "Lavínia Xavier",
+  "Lucas Wenski", "Lucas Zebleveski", "Lucas Pucs", "Luiz Henrique",
+  "Manuela Vitória", "Marcela Zimmer", "Mariana Seguro", "Matheus Henrique",
+  "Nataly Oliveira", "Nicolas Wippel", "Rafael Ponchek", "Rafhaell Henrique",
+  "Taila Gonçalves"
+];
+
+// Rubrica Oficial para a Fase 1 (Mockup)
+const MOCKUP_CRITERIA = [
+  { id: "c1", title: "1. UX / Papéis de Usuário", desc: "Interface para Professor (emissão) e Inspetor (validação sem celular do aluno)." },
+  { id: "c2", title: "2. Coleta Integrativa de Dados", desc: "Coleta Aluno, Turma, Professor, Horário, Data e Destino." },
+  { id: "c3", title: "3. Regras de Negócio", desc: "Status visual da saída e travas (ex: bloqueio no recreio alternado)." },
+  { id: "c4", title: "4. UI e Usabilidade", desc: "Layout limpo, legível e intuitivo para o dia a dia escolar." },
+  { id: "c5", title: "5. Interatividade", desc: "Protótipo clicável / fluxo funcional navegável no Figma/Canva." }
+];
+
+// Tabela do Redutor de Pares
+const DEDUCTION_MAP = {
+  "ajudou_muito": 0.0,
+  "ajudou": 0.2,
+  "ajudou_pouco": 0.4,
+  "nao_ajudou": 0.6
+};
+
+// Caches Globais de Memória
+let globalTeams = {};
+let globalTeacherEvals = {};
+let globalPeerEvals = {};
+let activePhaseTab = 1;
+
+// ==========================================
+// 3. CAMADA DE PERSISTÊNCIA REDUNDANTE (LOCALSTORAGE)
+// ==========================================
+function saveToLocalCache(key, data) {
+  try {
+    localStorage.setItem(`${DB_NODE}_${key}`, JSON.stringify(data));
+  } catch (e) {
+    console.warn("Erro ao salvar no cache local:", e);
+  }
+}
+
+function getFromLocalCache(key) {
+  try {
+    const item = localStorage.getItem(`${DB_NODE}_${key}`);
+    return item ? JSON.parse(item) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function clearLocalCache() {
+  Object.keys(localStorage).forEach(k => {
+    if (k.startsWith(DB_NODE)) {
+      localStorage.removeItem(k);
+    }
+  });
+}
+
+// Formatador Estrito para 1 Casa Decimal
+function formatOneDecimal(val) {
+  return (Math.round((val + Number.EPSILON) * 10) / 10).toFixed(1);
+}
+
+function sanitizeKey(str) {
+  return str.replace(/[^a-zA-Z0-9]/g, "_");
+}
+
+// ==========================================
+// 4. INICIALIZAÇÃO DA PÁGINA
+// ==========================================
+document.addEventListener("DOMContentLoaded", () => {
+  if (document.getElementById("studentSelect")) {
+    initStudentPage();
+  }
+
+  if (document.getElementById("adminTable")) {
+    initAdminPage();
+  }
+});
+
+// ==========================================
+// 5. LÓGICA DO ALUNO (AVALIAÇÃO DE PARES)
+// ==========================================
+async function initStudentPage() {
+  const select = document.getElementById("studentSelect");
+  
+  studentList.forEach(student => {
+    const opt = document.createElement("option");
+    opt.value = student;
+    opt.textContent = student;
+    select.appendChild(opt);
+  });
+
+  document.getElementById("btnAdminAccess").addEventListener("click", () => {
+    const pass = prompt("Digite a senha do Administrador:");
+    if (pass === "masaju1820") {
+      window.location.href = "admin.html";
+    } else if (pass !== null) {
+      alert("Senha incorreta!");
+    }
+  });
+
+  document.getElementById("btnStartPeerEval").addEventListener("click", startPeerEval);
+  document.getElementById("peerEvalForm").addEventListener("submit", submitPeerEval);
+}
+
+async function startPeerEval() {
+  const selectedStudent = document.getElementById("studentSelect").value;
+  if (!selectedStudent) {
+    alert("Por favor, selecione seu nome!");
+    return;
+  }
+
+  const studentKey = sanitizeKey(selectedStudent);
+
+  try {
+    let hasEvaluated = getFromLocalCache(`peerEval_${studentKey}`);
+    
+    if (!hasEvaluated) {
+      const dbRef = ref(database);
+      const existingSnap = await get(child(dbRef, `${DB_NODE}/peerEvals/${studentKey}`));
+      if (existingSnap.exists()) {
+        hasEvaluated = existingSnap.val();
+        saveToLocalCache(`peerEval_${studentKey}`, hasEvaluated);
+      }
+    }
+
+    if (hasEvaluated) {
+      alert("Você já enviou a sua avaliação de pares!");
+      return;
+    }
+
+    let teams = getFromLocalCache("teams");
+    if (!teams) {
+      const dbRef = ref(database);
+      const teamsSnap = await get(child(dbRef, `${DB_NODE}/teams`));
+      if (teamsSnap.exists()) {
+        teams = teamsSnap.val();
+        saveToLocalCache("teams", teams);
+      }
+    }
+
+    if (!teams) {
+      alert("As equipes ainda não foram cadastradas pelo professor.");
+      return;
+    }
+
+    let myTeamName = "";
+    let myTeamMembers = [];
+
+    Object.keys(teams).forEach(teamKey => {
+      const team = teams[teamKey];
+      if (team.members && team.members.includes(selectedStudent)) {
+        myTeamName = team.name;
+        myTeamMembers = team.members;
+      }
+    });
+
+    if (!myTeamName) {
+      alert("Você ainda não foi alocado em nenhuma equipe pelo professor.");
+      return;
+    }
+
+    document.getElementById("cardLogin").style.display = "none";
+    document.getElementById("cardPeerEval").style.display = "block";
+    document.getElementById("studentGreeting").textContent = `Estudante: ${selectedStudent}`;
+    document.getElementById("teamInfo").textContent = `Sua Equipe: ${myTeamName}`;
+
+    const container = document.getElementById("peersContainer");
+    container.innerHTML = "";
+
+    const peersToEval = myTeamMembers.filter(m => m !== selectedStudent);
+
+    if (peersToEval.length === 0) {
+      container.innerHTML = "<p>Sua equipe não possui outros integrantes registrados.</p>";
+      return;
+    }
+
+    peersToEval.forEach((peer, idx) => {
+      const card = document.createElement("div");
+      card.className = "card question-card";
+      card.innerHTML = `
+        <div class="question-title">Como você avalia a contribuição de <strong>${peer}</strong>?</div>
+        <div class="options-group">
+          <label class="option-label">
+            <input type="radio" name="peer_${idx}" value="ajudou_muito" required data-peer="${peer}">
+            <span>Ajudou muito (sem redução de nota)</span>
+          </label>
+          <label class="option-label">
+            <input type="radio" name="peer_${idx}" value="ajudou" required data-peer="${peer}">
+            <span>Ajudou (redução de 0,2 pt)</span>
+          </label>
+          <label class="option-label">
+            <input type="radio" name="peer_${idx}" value="ajudou_pouco" required data-peer="${peer}">
+            <span>Ajudou pouco (redução de 0,4 pt)</span>
+          </label>
+          <label class="option-label">
+            <input type="radio" name="peer_${idx}" value="nao_ajudou" required data-peer="${peer}">
+            <span>Não ajudou nada (redução de 0,6 pt)</span>
+          </label>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+
+  } catch (err) {
+    console.error(err);
+    alert("Erro ao carregar os dados.");
+  }
+}
+
+async function submitPeerEval(e) {
+  e.preventDefault();
+  const evaluator = document.getElementById("studentSelect").value;
+  const evaluatorKey = sanitizeKey(evaluator);
+
+  const inputs = document.querySelectorAll("#peersContainer input[type='radio']:checked");
+  const evaluations = {};
+
+  inputs.forEach(input => {
+    const peerName = input.getAttribute("data-peer");
+    const val = input.value;
+    evaluations[sanitizeKey(peerName)] = {
+      peerName: peerName,
+      evaluation: val,
+      deduction: DEDUCTION_MAP[val]
+    };
+  });
+
+  const record = {
+    evaluator: evaluator,
+    evaluations: evaluations,
+    timestamp: new Date().toISOString()
+  };
+
+  saveToLocalCache(`peerEval_${evaluatorKey}`, record);
+
+  try {
+    await set(ref(database, `${DB_NODE}/peerEvals/${evaluatorKey}`), record);
+    document.getElementById("cardPeerEval").style.display = "none";
+    document.getElementById("cardSuccess").style.display = "block";
+  } catch (err) {
+    document.getElementById("cardPeerEval").style.display = "none";
+    document.getElementById("cardSuccess").style.display = "block";
+  }
+}
+
+// ==========================================
+// 6. ÁREA DO PROFESSOR (ADMIN)
+// ==========================================
+function initAdminPage() {
+  document.getElementById("btnExit").addEventListener("click", () => {
+    window.location.href = "index.html";
+  });
+
+  document.getElementById("btnAddTeam").addEventListener("click", addTeam);
+  document.getElementById("btnExportCSV").addEventListener("click", exportToCSV);
+  document.getElementById("btnExportPDF").addEventListener("click", exportToPDF);
+  document.getElementById("btnResetData").addEventListener("click", resetDatabase);
+
+  const btnResetLocal = document.getElementById("btnResetLocalStorage");
+  if (btnResetLocal) {
+    btnResetLocal.addEventListener("click", () => {
+      clearLocalCache();
+      alert("Cache do LocalStorage limpo com sucesso!");
+      loadAdminDashboard();
+    });
+  }
+
+  loadAdminDashboard();
+}
+
+async function loadAdminDashboard() {
+  try {
+    const dbRef = ref(database);
+    const snap = await get(child(dbRef, DB_NODE));
+
+    if (snap.exists()) {
+      const data = snap.val();
+      globalTeams = data.teams || {};
+      globalTeacherEvals = data.teacherEvals || {};
+      globalPeerEvals = data.peerEvals || {};
+
+      saveToLocalCache("teams", globalTeams);
+      saveToLocalCache("teacherEvals", globalTeacherEvals);
+      saveToLocalCache("peerEvals", globalPeerEvals);
+    } else {
+      globalTeams = getFromLocalCache("teams") || {};
+      globalTeacherEvals = getFromLocalCache("teacherEvals") || {};
+      globalPeerEvals = getFromLocalCache("peerEvals") || {};
+    }
+
+    renderTeamsConfig();
+    renderTeacherEvals();
+    renderConsolidatedReport();
+  } catch (err) {
+    globalTeams = getFromLocalCache("teams") || {};
+    globalTeacherEvals = getFromLocalCache("teacherEvals") || {};
+    globalPeerEvals = getFromLocalCache("peerEvals") || {};
+
+    renderTeamsConfig();
+    renderTeacherEvals();
+    renderConsolidatedReport();
+  }
+}
+
+// ---- GESTÃO DE EQUIPES ----
+async function addTeam() {
+  const input = document.getElementById("teamNameInput");
+  const teamName = input.value.trim();
+
+  if (!teamName) {
+    alert("Digite o nome ou identificador da equipe!");
+    return;
+  }
+
+  const teamKey = sanitizeKey(teamName);
+  globalTeams[teamKey] = {
+    name: teamName,
+    members: []
+  };
+
+  saveToLocalCache("teams", globalTeams);
+
+  try {
+    await set(ref(database, `${DB_NODE}/teams/${teamKey}`), globalTeams[teamKey]);
+    input.value = "";
+    loadAdminDashboard();
+  } catch (err) {
+    input.value = "";
+    loadAdminDashboard();
+  }
+}
+
+function renderTeamsConfig() {
+  const container = document.getElementById("teamsConfigContainer");
+  container.innerHTML = "";
+
+  const teamKeys = Object.keys(globalTeams);
+  if (teamKeys.length === 0) {
+    container.innerHTML = "<p style='color:#777;'>Nenhuma equipe cadastrada até o momento.</p>";
+    return;
+  }
+
+  const assignedStudents = new Set();
+  teamKeys.forEach(tk => {
+    (globalTeams[tk].members || []).forEach(m => assignedStudents.add(m));
+  });
+
+  teamKeys.forEach(teamKey => {
+    const team = globalTeams[teamKey];
+    const teamBox = document.createElement("div");
+    teamBox.className = "card";
+    teamBox.style.padding = "15px";
+    teamBox.style.marginBottom = "15px";
+    teamBox.style.border = "1px solid #ddd";
+
+    const available = studentList.filter(s => !assignedStudents.has(s) || (team.members && team.members.includes(s)));
+
+    let membersTags = (team.members || []).map(m => `
+      <span style="background:#e17055; color:#fff; padding:4px 8px; border-radius:12px; font-size:0.85rem; display:inline-flex; align-items:center; gap:5px;">
+        ${m}
+        <strong onclick="removeMember('${teamKey}', '${m}')" style="cursor:pointer; margin-left:3px;">×</strong>
+      </span>
+    `).join(" ");
+
+    let selectOptions = available.map(s => `<option value="${s}">${s}</option>`).join("");
+
+    teamBox.innerHTML = `
+      <div style="display:flex; justify-between; align-items:center; margin-bottom:10px;">
+        <h4 style="color:var(--primary-color);">${team.name}</h4>
+        <button onclick="deleteTeam('${teamKey}')" style="background:none; border:none; color:#c0392b; cursor:pointer; font-weight:bold;">Excluir Equipe</button>
+      </div>
+      <div style="margin-bottom:10px;">Membros: ${membersTags || "<em style='color:#aaa;'>Nenhum integrante adicionado</em>"}</div>
+      <div style="display:flex; gap:10px;">
+        <select id="sel_${teamKey}" style="flex:1;">
+          <option value="">-- Adicionar Estudante --</option>
+          ${selectOptions}
+        </select>
+        <button onclick="addMember('${teamKey}')" class="btn-primary" style="width:auto; padding:8px 15px;">+ Adicionar</button>
+      </div>
+    `;
+
+    container.appendChild(teamBox);
+  });
+}
+
+window.addMember = async function(teamKey) {
+  const select = document.getElementById(`sel_${teamKey}`);
+  const student = select.value;
+  if (!student) return;
+
+  if (!globalTeams[teamKey].members) {
+    globalTeams[teamKey].members = [];
+  }
+
+  globalTeams[teamKey].members.push(student);
+  saveToLocalCache("teams", globalTeams);
+
+  try {
+    await set(ref(database, `${DB_NODE}/teams/${teamKey}`), globalTeams[teamKey]);
+    loadAdminDashboard();
+  } catch (err) {
+    loadAdminDashboard();
+  }
+};
+
+window.removeMember = async function(teamKey, student) {
+  globalTeams[teamKey].members = globalTeams[teamKey].members.filter(m => m !== student);
+  saveToLocalCache("teams", globalTeams);
+
+  try {
+    await set(ref(database, `${DB_NODE}/teams/${teamKey}`), globalTeams[teamKey]);
+    loadAdminDashboard();
+  } catch (err) {
+    loadAdminDashboard();
+  }
+};
+
+window.deleteTeam = async function(teamKey) {
+  if (confirm(`Deseja realmente remover a equipe "${globalTeams[teamKey].name}"?`)) {
+    delete globalTeams[teamKey];
+    saveToLocalCache("teams", globalTeams);
+
+    try {
+      await remove(ref(database, `${DB_NODE}/teams/${teamKey}`));
+      loadAdminDashboard();
+    } catch (err) {
+      loadAdminDashboard();
+    }
+  }
+};
+
+// ---- ABAS E AVALIAÇÃO DO PROFESSOR COM BOTÃO VERDE / VERMELHO ----
+window.switchPhaseTab = function(phaseNum) {
+  activePhaseTab = phaseNum;
+  
+  document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
+    if (idx + 1 === phaseNum) {
+      btn.classList.add('active');
+    } else {
+      btn.classList.remove('active');
+    }
+  });
+
+  renderTeacherEvals();
+};
+
+function renderTeacherEvals() {
+  const container = document.getElementById("teacherEvalContainer");
+  container.innerHTML = "";
+
+  const teamKeys = Object.keys(globalTeams);
+  if (teamKeys.length === 0) {
+    container.innerHTML = "<p style='color:#777;'>Cadastre as equipes primeiro para poder lançar as notas.</p>";
+    return;
+  }
+
+  teamKeys.forEach(teamKey => {
+    const team = globalTeams[teamKey];
+
+    const evalData = globalTeacherEvals[teamKey] || {
+      mockupDetails: { c1: 0.0, c2: 0.0, c3: 0.0, c4: 0.0, c5: 0.0 },
+      e1: 0.0,
+      e2: 0.0,
+      e3: 0.0,
+      totalTeamScore: 0.0,
+      evaluatedPhases: { 1: false, 2: false, 3: false }
+    };
+
+    const evaluatedPhases = evalData.evaluatedPhases || { 1: false, 2: false, 3: false };
+    const isCurrentPhaseEvaluated = !!evaluatedPhases[activePhaseTab];
+
+    const membersListStr = (team.members && team.members.length > 0)
+      ? team.members.join(", ")
+      : "Nenhum estudante alocado";
+
+    const card = document.createElement("div");
+    card.className = "card";
+    card.style.padding = "20px";
+    card.style.marginBottom = "20px";
+    card.style.backgroundColor = "#f8f9fa";
+    card.style.borderLeft = "5px solid var(--primary-color)";
+
+    let cardHTML = `
+      <div style="display:flex; justify-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+        <h3 style="color: var(--primary-color); margin:0;">${team.name}</h3>
+        <span style="font-size:0.85rem; font-weight:bold; color:var(--accent-color); background:#e2e8f0; padding:4px 10px; border-radius:4px;">
+          Nota Total Atual: ${formatOneDecimal(evalData.totalTeamScore)} / 5,0 pts
+        </span>
+      </div>
+      <div class="team-members-badge">
+        <strong>👨‍💻 Integrantes:</strong> ${membersListStr}
+      </div>
+    `;
+
+    // Monta o texto e a classe do botão (Verde = Avaliar Fase X / Vermelho = Avaliado)
+    const btnText = isCurrentPhaseEvaluated ? "✓ Avaliado" : `Avaliar Fase ${activePhaseTab}`;
+    const btnClass = isCurrentPhaseEvaluated ? "btn-eval-state evaluated" : "btn-eval-state";
+
+    if (activePhaseTab === 1) {
+      const details = evalData.mockupDetails || { c1: 0.0, c2: 0.0, c3: 0.0, c4: 0.0, c5: 0.0 };
+
+      let mockupCriteriaHTML = MOCKUP_CRITERIA.map(c => {
+        const currentVal = details[c.id] !== undefined ? details[c.id] : 0.0;
+        return `
+          <div class="rubric-card">
+            <div class="rubric-title">${c.title}</div>
+            <div class="rubric-desc">${c.desc}</div>
+            <div class="rubric-options">
+              <label class="opt-sim">
+                <input type="radio" name="m_${teamKey}_${c.id}" value="0.2" ${currentVal === 0.2 ? 'checked' : ''} onchange="recalculatePhase1('${teamKey}')">
+                <div class="btn-rubric-opt">SIM (0,2 pt)</div>
+              </label>
+              <label class="opt-parcial">
+                <input type="radio" name="m_${teamKey}_${c.id}" value="0.1" ${currentVal === 0.1 ? 'checked' : ''} onchange="recalculatePhase1('${teamKey}')">
+                <div class="btn-rubric-opt">PARCIAL (0,1 pt)</div>
+              </label>
+              <label class="opt-nao">
+                <input type="radio" name="m_${teamKey}_${c.id}" value="0.0" ${currentVal === 0.0 ? 'checked' : ''} onchange="recalculatePhase1('${teamKey}')">
+                <div class="btn-rubric-opt">NÃO (0,0 pt)</div>
+              </label>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      cardHTML += `
+        <h4 style="font-size:0.95rem; margin-bottom:12px; color:var(--accent-color);">
+          📐 FASE 1: Avaliação do Mockup (Figma/Canva) — Nota: <span id="lbl_e1_${teamKey}" style="font-weight:bold; color:var(--primary-color);">${formatOneDecimal(evalData.e1)}</span> / 1,0 pt
+        </h4>
+        ${mockupCriteriaHTML}
+        <button id="btn_save_${teamKey}" onclick="saveTeacherEval('${teamKey}')" class="${btnClass}" style="margin-top:10px;">${btnText}</button>
+      `;
+
+    } else if (activePhaseTab === 2) {
+      cardHTML += `
+        <h4 style="font-size:0.95rem; margin-bottom:12px; color:var(--accent-color);">
+          🗄️ FASE 2: Banco de Dados, Seed e Queries SQL
+        </h4>
+        <div style="margin-bottom:15px; background:#fff; padding:15px; border-radius:6px; border:1px solid #e0e0e0; max-width:300px;">
+          <label style="font-size:0.85rem; font-weight:600; display:block; margin-bottom:5px;">Nota da Fase 2 (máx 1,0 pt):</label>
+          <input type="number" step="0.1" min="0" max="1.0" id="e2_${teamKey}" value="${evalData.e2}" onchange="resetBtnState('${teamKey}')" style="padding:8px; font-size:1rem;">
+        </div>
+        <button id="btn_save_${teamKey}" onclick="saveTeacherEval('${teamKey}')" class="${btnClass}">${btnText}</button>
+      `;
+
+    } else if (activePhaseTab === 3) {
+      cardHTML += `
+        <h4 style="font-size:0.95rem; margin-bottom:12px; color:var(--accent-color);">
+          🚀 FASE 3: Protótipo MVP (Node.js)
+        </h4>
+        <div style="margin-bottom:15px; background:#fff; padding:15px; border-radius:6px; border:1px solid #e0e0e0; max-width:300px;">
+          <label style="font-size:0.85rem; font-weight:600; display:block; margin-bottom:5px;">Nota da Fase 3 (máx 3,0 pts):</label>
+          <input type="number" step="0.1" min="0" max="3.0" id="e3_${teamKey}" value="${evalData.e3}" onchange="resetBtnState('${teamKey}')" style="padding:8px; font-size:1rem;">
+        </div>
+        <button id="btn_save_${teamKey}" onclick="saveTeacherEval('${teamKey}')" class="${btnClass}">${btnText}</button>
+      `;
+    }
+
+    card.innerHTML = cardHTML;
+    container.appendChild(card);
+  });
+}
+
+// Reseta o botão para Verde se o professor alterar algum rádio/nota antes de clicar em salvar novamente
+window.recalculatePhase1 = function(teamKey) {
+  let e1Sum = 0;
+  MOCKUP_CRITERIA.forEach(c => {
+    const selectedRadio = document.querySelector(`input[name="m_${teamKey}_${c.id}"]:checked`);
+    if (selectedRadio) {
+      e1Sum += parseFloat(selectedRadio.value);
+    }
+  });
+
+  document.getElementById(`lbl_e1_${teamKey}`).textContent = formatOneDecimal(e1Sum);
+  resetBtnState(teamKey);
+};
+
+window.resetBtnState = function(teamKey) {
+  const btn = document.getElementById(`btn_save_${teamKey}`);
+  if (btn && btn.classList.contains("evaluated")) {
+    btn.className = "btn-eval-state";
+    btn.textContent = `Avaliar Fase ${activePhaseTab}`;
+  }
+};
+
+// Salva a nota e converte o botão para a cor Vermelha com o texto "✓ Avaliado"
+window.saveTeacherEval = async function(teamKey) {
+  const currentRecord = globalTeacherEvals[teamKey] || {
+    mockupDetails: { c1: 0.0, c2: 0.0, c3: 0.0, c4: 0.0, c5: 0.0 },
+    e1: 0.0,
+    e2: 0.0,
+    e3: 0.0,
+    totalTeamScore: 0.0,
+    evaluatedPhases: { 1: false, 2: false, 3: false }
+  };
+
+  let mockupDetails = currentRecord.mockupDetails || {};
+  let e1 = currentRecord.e1;
+  let e2 = currentRecord.e2;
+  let e3 = currentRecord.e3;
+  let evaluatedPhases = currentRecord.evaluatedPhases || { 1: false, 2: false, 3: false };
+
+  if (activePhaseTab === 1) {
+    let e1Sum = 0;
+    MOCKUP_CRITERIA.forEach(c => {
+      const selectedRadio = document.querySelector(`input[name="m_${teamKey}_${c.id}"]:checked`);
+      const val = selectedRadio ? parseFloat(selectedRadio.value) : 0.0;
+      mockupDetails[c.id] = val;
+      e1Sum += val;
+    });
+    e1 = parseFloat(formatOneDecimal(e1Sum));
+  } else if (activePhaseTab === 2) {
+    const inputE2 = document.getElementById(`e2_${teamKey}`);
+    if (inputE2) e2 = parseFloat(formatOneDecimal(parseFloat(inputE2.value) || 0));
+  } else if (activePhaseTab === 3) {
+    const inputE3 = document.getElementById(`e3_${teamKey}`);
+    if (inputE3) e3 = parseFloat(formatOneDecimal(parseFloat(inputE3.value) || 0));
+  }
+
+  // Marca a fase atual como avaliada
+  evaluatedPhases[activePhaseTab] = true;
+
+  const totalTeamScore = parseFloat(formatOneDecimal(e1 + e2 + e3));
+
+  const record = {
+    mockupDetails: mockupDetails,
+    e1: e1,
+    e2: e2,
+    e3: e3,
+    totalTeamScore: totalTeamScore,
+    evaluatedPhases: evaluatedPhases
+  };
+
+  globalTeacherEvals[teamKey] = record;
+  saveToLocalCache("teacherEvals", globalTeacherEvals);
+
+  // Altera visualmente o botão instantaneamente para Vermelho "✓ Avaliado"
+  const btn = document.getElementById(`btn_save_${teamKey}`);
+  if (btn) {
+    btn.className = "btn-eval-state evaluated";
+    btn.textContent = "✓ Avaliado";
+  }
+
+  try {
+    await set(ref(database, `${DB_NODE}/teacherEvals/${teamKey}`), record);
+    loadAdminDashboard();
+  } catch (err) {
+    loadAdminDashboard();
+  }
+};
+
+// ---- RELATÓRIO CONSOLIDADO ----
+function renderConsolidatedReport() {
+  const tbody = document.querySelector("#adminTable tbody");
+  tbody.innerHTML = "";
+
+  const peerDeductions = {};
+
+  Object.values(globalPeerEvals).forEach(evalSubmission => {
+    const evals = evalSubmission.evaluations || {};
+    Object.keys(evals).forEach(peerKey => {
+      const deductionVal = evals[peerKey].deduction;
+      if (!peerDeductions[peerKey]) {
+        peerDeductions[peerKey] = [];
+      }
+      peerDeductions[peerKey].push(deductionVal);
+    });
+  });
+
+  studentList.forEach(student => {
+    const studentKey = sanitizeKey(student);
+    
+    let myTeamName = "Sem Equipe";
+    let myTeamKey = "";
+    Object.keys(globalTeams).forEach(tk => {
+      if (globalTeams[tk].members && globalTeams[tk].members.includes(student)) {
+        myTeamName = globalTeams[tk].name;
+        myTeamKey = tk;
+      }
+    });
+
+    const tEval = myTeamKey ? (globalTeacherEvals[myTeamKey] || { e1: 0, e2: 0, e3: 0, totalTeamScore: 0 }) : { e1: 0, e2: 0, e3: 0, totalTeamScore: 0 };
+
+    const deductionsArr = peerDeductions[studentKey] || [];
+    let avgDeduction = 0;
+    if (deductionsArr.length > 0) {
+      const sum = deductionsArr.reduce((a, b) => a + b, 0);
+      avgDeduction = sum / deductionsArr.length;
+    }
+
+    const finalScoreNum = Math.max(0, tEval.totalTeamScore - avgDeduction);
+
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><strong>${student}</strong></td>
+      <td>${myTeamName}</td>
+      <td>${formatOneDecimal(tEval.e1)}</td>
+      <td>${formatOneDecimal(tEval.e2)}</td>
+      <td>${formatOneDecimal(tEval.e3)}</td>
+      <td><strong>${formatOneDecimal(tEval.totalTeamScore)}</strong></td>
+      <td style="color: ${avgDeduction > 0 ? '#c0392b' : '#27ae60'};">-${formatOneDecimal(avgDeduction)}</td>
+      <td style="font-weight: bold; font-size: 1.05rem; color: var(--primary-color);">${formatOneDecimal(finalScoreNum)}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// ---- EXPORTAÇÕES (CSV E PDF) ----
+function exportToCSV() {
+  let csvContent = "\uFEFF";
+  csvContent += "Estudante;Equipe;Etapa 1 (Mockup);Etapa 2 (Banco);Etapa 3 (MVP);Nota Equipe;Redutor Pares;Nota Final Individual\n";
+
+  const rows = document.querySelectorAll("#adminTable tbody tr");
+  rows.forEach(r => {
+    const cols = r.querySelectorAll("td");
+    if (cols.length >= 8) {
+      const line = Array.from(cols).map(c => `"${c.innerText.trim()}"`).join(";");
+      csvContent += line + "\n";
+    }
+  });
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.setAttribute("href", url);
+  link.setAttribute("download", `relatorio_AUTORIZA_CESF_3DS.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+function exportToPDF() {
+  const element = document.getElementById("reportArea");
+  const header = element.querySelector(".report-header");
+  header.style.display = "block";
+
+  const opt = {
+    margin:       10,
+    filename:     'relatorio_desempenho_AUTORIZA_CESF_3DS.pdf',
+    image:        { type: 'jpeg', quality: 0.98 },
+    html2canvas:  { scale: 2 },
+    jsPDF:        { unit: 'mm', format: 'a4', orientation: 'landscape' }
+  };
+
+  html2pdf().set(opt).from(element).save().then(() => {
+    header.style.display = "none";
+  });
+}
+
+// ---- RESET GERAL ----
+async function resetDatabase() {
+  const confirmPass = prompt("ATENÇÃO: Isso apagará TODOS os registros de equipes, notas e avaliações do Firebase e LocalStorage!\nDigite a senha do admin para confirmar:");
+  
+  if (confirmPass === "masaju1820") {
+    try {
+      clearLocalCache();
+      await remove(ref(database, DB_NODE));
+      alert("Todos os dados do 3DS foram limpos com sucesso do Firebase e do LocalStorage!");
+      loadAdminDashboard();
+    } catch (err) {
+      alert("Erro ao tentar resetar os dados no Firebase, mas o cache local foi limpo.");
+      loadAdminDashboard();
+    }
+  } else if (confirmPass !== null) {
+    alert("Senha incorreta!");
+  }
+}

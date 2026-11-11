@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel do Professor - 3DS AUTORIZA_CESF</title>
+    <link rel="stylesheet" href="style.css">
+
+    <!-- html2pdf Library para exportação de relatório PDF em tela -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <!-- Firebase SDKs Compat (v8) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+</head>
+
+<body>
+    <header>
+        <div class="logo-container">
+            <img src="logo_cesf.jpg" alt="Logo CESF" onerror="this.style.display='none'">
+            <div class="title-container">
+                <h1>Painel do Professor - Projeto AUTORIZA_CESF</h1>
+                <p>3º DS | Backend Node.js | Prof. Marcelo</p>
+            </div>
+        </div>
+        <button class="btn-admin" id="btnExit">Sair</button>
+    </header>
+
+    <main style="max-width: 1100px;">
+
+        <!-- Seção 1: Montar Equipes -->
+        <div class="card">
+            <h2>1. Montar Equipes da Turma (3DS)</h2>
+            <p style="margin-bottom: 15px; color: #666; font-size: 0.9rem;">
+                Crie as equipes e selecione os estudantes participantes.
+            </p>
+
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px;">
+                <input type="text" id="teamNameInput" placeholder="Nome/Número da Equipe (Ex: Equipe Alpha ou Grupo 1)"
+                    style="flex: 1; min-width: 200px; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px;">
+                <button class="btn-primary" id="btnAddTeam" style="width: auto;">+ Criar Equipe</button>
+            </div>
+
+            <div id="teamsConfigContainer"></div>
+        </div>
+
+        <!-- Seção 2: Avaliação do Professor (Abas por Fase) -->
+        <div class="card">
+            <h2>2. Lançamento de Notas do Professor</h2>
+            <p style="margin-bottom: 15px; color: #666; font-size: 0.9rem;">
+                Selecione a fase para lançar as avaliações das equipes.
+            </p>
+
+            <!-- Abas de Navegação -->
+            <div class="tab-container">
+                <button class="tab-btn active" id="tabPhase1" onclick="switchPhaseTab(1)">📐 FASE 1 (Mockup - 1,0
+                    pt)</button>
+                <button class="tab-btn" id="tabPhase2" onclick="switchPhaseTab(2)">🗄️ FASE 2 (Banco - 1,0 pt)</button>
+                <button class="tab-btn" id="tabPhase3" onclick="switchPhaseTab(3)">🚀 FASE 3 (MVP Node - 3,0
+                    pts)</button>
+            </div>
+
+            <!-- Conteineres dos Conteúdos das Abas -->
+            <div id="teacherEvalContainer"></div>
+        </div>
+
+        <!-- Seção 3: Relatório Final e Exportação -->
+        <div class="card">
+            <div
+                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
+                <h2>3. Relatório Geral de Desempenho</h2>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <button class="btn-primary" id="btnExportPDF" style="width: auto; background-color: #27ae60;">Baixar
+                        Relatório (PDF)</button>
+                    <button class="btn-primary" id="btnExportCSV" style="width: auto;">Baixar Relatório (CSV)</button>
+                    <button class="btn-primary" id="btnResetLocalStorage"
+                        style="width: auto; background-color: #e67e22;">Limpar Cache Local</button>
+                    <button class="btn-primary" id="btnResetData"
+                        style="width: auto; background-color: #c0392b;">Resetar Banco (Firebase + Local)</button>
+                </div>
+            </div>
+
+            <!-- Área Impressa/Exportada em PDF -->
+            <div id="reportArea">
+                <div class="report-header" style="display: none;">
+                    <h2 style="text-align: center; color: #1a252f; margin-bottom: 5px;">COLÉGIO ESTADUAL SAGRADA FAMÍLIA
+                    </h2>
+                    <h3 style="text-align: center; color: #8b0000; margin-bottom: 15px;">Relatório Consolidado de Notas
+                        - Projeto AUTORIZA_CESF (3DS)</h3>
+                    <p style="text-align: center; font-size: 0.85rem; margin-bottom: 20px; color: #555;">Disciplina:
+                        Backend Node.js | Prof. Marcelo</p>
+                </div>
+
+                <div style="overflow-x: auto;">
+                    <table id="adminTable">
+                        <thead>
+                            <tr>
+                                <th>Estudante</th>
+                                <th>Equipe</th>
+                                <th>Etapa 1 (1.0)</th>
+                                <th>Etapa 2 (1.0)</th>
+                                <th>Etapa 3 (3.0)</th>
+                                <th>Nota Equipe (5.0)</th>
+                                <th>Redutor Pares</th>
+                                <th>Nota Final Individual</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td colspan="8">Carregando dados do banco de dados...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="script.js"></script>
+</body>
+
+</html>
