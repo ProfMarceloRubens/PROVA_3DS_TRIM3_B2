@@ -2,7 +2,7 @@
 // 1. CONFIGURAÇÃO DO FIREBASE (v13 Modular)
 // ==========================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
-import { getDatabase, ref, get, child, set, remove } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-database.js";
+import { getDatabase, ref, get, child, set, remove, onValue } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyA9y0tW7OH3hXPJD1RZsIntBb76KOYZxvA",
@@ -57,6 +57,7 @@ let globalTeams = {};
 let globalTeacherEvals = {};
 let globalPeerEvals = {};
 let activePhaseTab = 1;
+let sqlEngine = null;
 
 // ==========================================
 // 3. CAMADA DE PERSISTÊNCIA REDUNDANTE (LOCALSTORAGE)
@@ -86,7 +87,6 @@ function clearLocalCache() {
   });
 }
 
-// Formatador Estrito para 1 Casa Decimal
 function formatOneDecimal(val) {
   return (Math.round((val + Number.EPSILON) * 10) / 10).toFixed(1);
 }
@@ -96,17 +96,49 @@ function sanitizeKey(str) {
 }
 
 // ==========================================
-// 4. INICIALIZAÇÃO DA PÁGINA
+// 4. INICIALIZAÇÃO DA PÁGINA E MOTOR SQL
 // ==========================================
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   if (document.getElementById("studentSelect")) {
     initStudentPage();
   }
 
   if (document.getElementById("adminTable")) {
+    monitorFirebaseConnection();
+    await initSqlEngine();
     initAdminPage();
   }
 });
+
+function monitorFirebaseConnection() {
+  const badge = document.getElementById("firebaseStatusBadge");
+  if (!badge) return;
+
+  const connectedRef = ref(database, ".info/connected");
+  onValue(connectedRef, (snap) => {
+    if (snap.val() === true) {
+      badge.textContent = "🟢 Firebase Conectado";
+      badge.style.background = "rgba(39, 174, 96, 0.25)";
+      badge.style.color = "#2ecc71";
+    } else {
+      badge.textContent = "🟠 Modo Offline (Cache Local)";
+      badge.style.background = "rgba(230, 126, 34, 0.25)";
+      badge.style.color = "#f39c12";
+    }
+  });
+}
+
+async function initSqlEngine() {
+  if (typeof window.initSqlJs === "function") {
+    try {
+      sqlEngine = await window.initSqlJs({
+        locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+      });
+    } catch (err) {
+      console.warn("Falha ao carregar sql.js:", err);
+    }
+  }
+}
 
 // ==========================================
 // 5. LÓGICA DO ALUNO (AVALIAÇÃO DE PARES)
@@ -397,7 +429,7 @@ function renderTeamsConfig() {
     let selectOptions = available.map(s => `<option value="${s}">${s}</option>`).join("");
 
     teamBox.innerHTML = `
-      <div style="display:flex; justify-between; align-items:center; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <h4 style="color:var(--primary-color);">${team.name}</h4>
         <button onclick="deleteTeam('${teamKey}')" style="background:none; border:none; color:#c0392b; cursor:pointer; font-weight:bold;">Excluir Equipe</button>
       </div>
@@ -461,6 +493,249 @@ window.deleteTeam = async function(teamKey) {
   }
 };
 
+// ==========================================
+// 7. MOTOR DE CORREÇÃO AUTOMÁTICA FASE 2 (SQL)
+// ==========================================
+function normalizeSQL(sql) {
+  return sql
+    .replace(/--.*$/gm, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/CREATE\s+DATABASE[\s\S]*?;/gi, "")
+    .replace(/USE\s+[\w`"]+;/gi, "")
+    .replace(/INT\s+PRIMARY\s+KEY\s+AUTO_INCREMENT/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
+    .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTO_INCREMENT/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
+    .replace(/AUTO_INCREMENT/gi, "AUTOINCREMENT")
+    .replace(/SERIAL\s+PRIMARY\s+KEY/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
+    .replace(/ENGINE\s*=\s*\w+/gi, "")
+    .replace(/DEFAULT\s+CHARSET\s*=\s*\w+/gi, "")
+    .replace(/COLLATE\s*=?\s*[\w_]+/gi, "")
+    .replace(/UNSIGNED/gi, "")
+    .replace(/ENUM\s*\([^)]+\)/gi, "TEXT");
+}
+
+function runSqlAudit(filesMap) {
+  if (!sqlEngine) {
+    return {
+      total: 0.0,
+      logs: ["❌ Motor SQLite ainda não inicializado. Recarregue a página."]
+    };
+  }
+
+  const db = new sqlEngine.Database();
+  db.run("PRAGMA foreign_keys = ON;");
+
+  const scores = { c1: 0.0, c2: 0.0, c3: 0.0, c4: 0.0, c5: 0.0 };
+  const logs = [];
+
+  const schemaRaw = filesMap["schema.sql"];
+  const seedRaw = filesMap["seed.sql"];
+  const queriesRaw = filesMap["queries.sql"];
+
+  const foundNames = Object.keys(filesMap);
+  logs.push(`📁 Arquivos identificados: ${foundNames.length > 0 ? foundNames.join(", ") : "Nenhum arquivo .sql"}`);
+
+  // Critério 1: DDL / Modelagem (schema.sql)
+  if (!schemaRaw) {
+    logs.push("❌ [C1 - DDL: 0,0 pt] Arquivo 'schema.sql' não encontrado na raiz.");
+    db.close();
+    return { total: 0.0, logs };
+  }
+
+  let tables = [];
+  let tabelaAutorizacao = null;
+  let fkCount = 0;
+
+  try {
+    db.run(normalizeSQL(schemaRaw));
+    const resTables = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';");
+    tables = resTables.length > 0 ? resTables[0].values.flat() : [];
+
+    const hasUsuarios = tables.some(t => /user|usuario|prof/i.test(t));
+    const hasTurmas = tables.some(t => /turma|classe/i.test(t));
+    const hasAlunos = tables.some(t => /aluno|estudante/i.test(t));
+    tabelaAutorizacao = tables.find(t => /autoriz|saida/i.test(t));
+
+    const expectedCount = [hasUsuarios, hasTurmas, hasAlunos, Boolean(tabelaAutorizacao)].filter(Boolean).length;
+
+    if (tables.length >= 4 && expectedCount >= 3) {
+      scores.c1 = 0.2;
+      logs.push(`✅ [C1 - DDL: 0,2 pt] Estrutura normalizada com ${tables.length} tabelas (${tables.join(", ")}).`);
+    } else if (tables.length >= 2) {
+      scores.c1 = 0.1;
+      logs.push(`⚠️ [C1 - DDL: 0,1 pt] Criadas ${tables.length} tabela(s) (${tables.join(", ")}), mas faltam entidades esperadas (usuarios, turmas, alunos, autorizacoes).`);
+    } else {
+      logs.push(`❌ [C1 - DDL: 0,0 pt] Apenas ${tables.length} tabela criada. Falta normalização.`);
+    }
+  } catch (err) {
+    logs.push(`❌ [C1 - DDL: 0,0 pt] Erro de sintaxe no schema.sql: ${err.message}`);
+    db.close();
+    return { total: 0.0, logs };
+  }
+
+  // Critério 2: Chaves Estrangeiras (Foreign Keys)
+  for (const t of tables) {
+    const fkInfo = db.exec(`PRAGMA foreign_key_list(${t});`);
+    if (fkInfo.length > 0) {
+      fkCount += fkInfo[0].values.length;
+    }
+  }
+
+  if (fkCount >= 2) {
+    scores.c2 = 0.2;
+    logs.push(`✅ [C2 - Chaves Estrangeiras: 0,2 pt] ${fkCount} restrições FOREIGN KEY declaradas e ativas.`);
+  } else if (fkCount === 1) {
+    scores.c2 = 0.1;
+    logs.push(`⚠️ [C2 - Chaves Estrangeiras: 0,1 pt] Apenas 1 FOREIGN KEY encontrada. Faltam relacionamentos.`);
+  } else {
+    logs.push(`❌ [C2 - Chaves Estrangeiras: 0,0 pt] Nenhuma FOREIGN KEY declarada.`);
+  }
+
+  // Critério 3: Regras de Negócio AUTORIZA_CESF
+  if (!tabelaAutorizacao) {
+    logs.push(`❌ [C3 - Regras CESF: 0,0 pt] Tabela 'autorizacoes' não identificada.`);
+  } else {
+    const infoCols = db.exec(`PRAGMA table_info(${tabelaAutorizacao});`);
+    const cols = infoCols[0].values.map(r => r[1].toLowerCase());
+
+    const hasDestino = cols.some(c => /destin|local|motivo/.test(c));
+    const hasSaida = cols.some(c => /saida|inicio|emissao|data/.test(c));
+    const hasRetorno = cols.some(c => /retorn|volta|fim|baixa/.test(c));
+    const hasStatus = cols.some(c => /status|situac|estado/.test(c));
+
+    const hits = [hasDestino, hasSaida, hasRetorno, hasStatus].filter(Boolean).length;
+
+    if (hits === 4) {
+      scores.c3 = 0.2;
+      logs.push(`✅ [C3 - Regras CESF: 0,2 pt] Tabela '${tabelaAutorizacao}' contém destino, saída, retorno e status.`);
+    } else if (hits >= 2) {
+      scores.c3 = 0.1;
+      const missing = [];
+      if (!hasDestino) missing.push("destino");
+      if (!hasSaida) missing.push("horario_saida");
+      if (!hasRetorno) missing.push("horario_retorno");
+      if (!hasStatus) missing.push("status");
+      logs.push(`⚠️ [C3 - Regras CESF: 0,1 pt] Faltam colunas em '${tabelaAutorizacao}': ${missing.join(", ")}.`);
+    } else {
+      logs.push(`❌ [C3 - Regras CESF: 0,0 pt] Colunas obrigatórias da ficha ausentes em '${tabelaAutorizacao}'.`);
+    }
+  }
+
+  // Critério 4: Povoamento (seed.sql)
+  if (!seedRaw) {
+    logs.push(`❌ [C4 - Seed: 0,0 pt] Arquivo 'seed.sql' não encontrado.`);
+  } else {
+    try {
+      db.run(normalizeSQL(seedRaw));
+      let totalRows = 0;
+      for (const t of tables) {
+        const cnt = db.exec(`SELECT COUNT(*) FROM ${t};`);
+        totalRows += cnt[0].values[0][0];
+      }
+
+      if (totalRows >= 10) {
+        scores.c4 = 0.2;
+        logs.push(`✅ [C4 - Seed: 0,2 pt] INSERTs executados sem erros de FK (${totalRows} registros inseridos).`);
+      } else if (totalRows > 0) {
+        scores.c4 = 0.1;
+        logs.push(`⚠️ [C4 - Seed: 0,1 pt] Seed rodou, mas inseriu poucos dados (${totalRows} registros; esperado >= 11).`);
+      } else {
+        logs.push(`❌ [C4 - Seed: 0,0 pt] Arquivo 'seed.sql' vazio.`);
+      }
+    } catch (err) {
+      logs.push(`❌ [C4 - Seed: 0,0 pt] Erro ao inserir dados (violação de FK ou sintaxe): ${err.message}`);
+    }
+  }
+
+  // Critério 5: Consultas (queries.sql)
+  if (!queriesRaw) {
+    logs.push(`❌ [C5 - Queries: 0,0 pt] Arquivo 'queries.sql' não encontrado.`);
+  } else {
+    try {
+      const hasJoin = /JOIN/i.test(queriesRaw);
+      const queryResults = db.exec(normalizeSQL(queriesRaw));
+
+      if (queryResults.length >= 2 && hasJoin) {
+        scores.c5 = 0.2;
+        logs.push(`✅ [C5 - Queries: 0,2 pt] ${queryResults.length} consultas executadas com JOIN retornando dados.`);
+      } else if (queryResults.length >= 1) {
+        scores.c5 = 0.1;
+        logs.push(`⚠️ [C5 - Queries: 0,1 pt] Executou ${queryResults.length} consulta(s), mas ${!hasJoin ? "não usou JOIN" : "faltou a 2ª consulta"}.`);
+      } else {
+        scores.c5 = 0.1;
+        logs.push(`⚠️ [C5 - Queries: 0,1 pt] Queries rodaram sem erro, mas retornaram 0 linhas.`);
+      }
+    } catch (err) {
+      logs.push(`❌ [C5 - Queries: 0,0 pt] Erro de sintaxe no SELECT: ${err.message}`);
+    }
+  }
+
+  db.close();
+  const total = parseFloat(formatOneDecimal(scores.c1 + scores.c2 + scores.c3 + scores.c4 + scores.c5));
+  return { total, logs };
+}
+
+window.handleTeamSqlUpload = async function(teamKey, fileList) {
+  if (!fileList || fileList.length === 0) return;
+
+  const files = Array.from(fileList);
+  const sqlContents = {};
+
+  for (const file of files) {
+    if (file.name.toLowerCase().endsWith(".zip")) {
+      try {
+        const zip = await window.JSZip.loadAsync(file);
+        for (const [relPath, entry] of Object.entries(zip.files)) {
+          if (entry.dir || relPath.includes("__MACOSX")) continue;
+          const baseName = relPath.split("/").pop().toLowerCase();
+          if (baseName.endsWith(".sql")) {
+            sqlContents[baseName] = await entry.async("string");
+          }
+        }
+      } catch (err) {
+        alert("Erro ao descompactar o arquivo ZIP: " + err.message);
+        return;
+      }
+    } else if (file.name.toLowerCase().endsWith(".sql")) {
+      sqlContents[file.name.toLowerCase()] = await file.text();
+    }
+  }
+
+  const auditResult = runSqlAudit(sqlContents);
+
+  // Preenche o campo de nota automaticamente
+  const inputE2 = document.getElementById(`e2_${teamKey}`);
+  if (inputE2) {
+    inputE2.value = auditResult.total;
+  }
+
+  // Salva o log de diagnóstico na memória da equipe para persistir no Firebase
+  if (!globalTeacherEvals[teamKey]) {
+    globalTeacherEvals[teamKey] = {
+      mockupDetails: { c1: 0, c2: 0, c3: 0, c4: 0, c5: 0 },
+      e1: 0, e2: auditResult.total, e3: 0,
+      totalTeamScore: auditResult.total,
+      evaluatedPhases: { 1: false, 2: false, 3: false }
+    };
+  }
+  globalTeacherEvals[teamKey].phase2Logs = auditResult.logs;
+
+  // Renderiza o diagnóstico na tela
+  const diagContainer = document.getElementById(`diag_e2_${teamKey}`);
+  if (diagContainer) {
+    diagContainer.style.display = "block";
+    diagContainer.innerHTML = `
+      <div style="font-weight: 700; margin-bottom: 8px; color: var(--accent-color);">
+        🔍 Diagnóstico da Correção Automática — Nota Sugerida: <span style="color: var(--primary-color);">${formatOneDecimal(auditResult.total)} / 1,0 pt</span>
+      </div>
+      <ul class="audit-log-list">
+        ${auditResult.logs.map(l => `<li>${l}</li>`).join("")}
+      </ul>
+    `;
+  }
+
+  resetBtnState(teamKey);
+};
+
 // ---- ABAS E AVALIAÇÃO DO PROFESSOR COM BOTÃO VERDE / VERMELHO ----
 window.switchPhaseTab = function(phaseNum) {
   activePhaseTab = phaseNum;
@@ -513,7 +788,7 @@ function renderTeacherEvals() {
     card.style.borderLeft = "5px solid var(--primary-color)";
 
     let cardHTML = `
-      <div style="display:flex; justify-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
         <h3 style="color: var(--primary-color); margin:0;">${team.name}</h3>
         <span style="font-size:0.85rem; font-weight:bold; color:var(--accent-color); background:#e2e8f0; padding:4px 10px; border-radius:4px;">
           Nota Total Atual: ${formatOneDecimal(evalData.totalTeamScore)} / 5,0 pts
@@ -524,7 +799,6 @@ function renderTeacherEvals() {
       </div>
     `;
 
-    // Monta o texto e a classe do botão (Verde = Avaliar Fase X / Vermelho = Avaliado)
     const btnText = isCurrentPhaseEvaluated ? "✓ Avaliado" : `Avaliar Fase ${activePhaseTab}`;
     const btnClass = isCurrentPhaseEvaluated ? "btn-eval-state evaluated" : "btn-eval-state";
 
@@ -564,15 +838,45 @@ function renderTeacherEvals() {
       `;
 
     } else if (activePhaseTab === 2) {
+      const savedLogs = evalData.phase2Logs || [];
+      const diagDisplay = savedLogs.length > 0 ? "block" : "none";
+      const diagHTML = savedLogs.length > 0 ? `
+        <div style="font-weight: 700; margin-bottom: 8px; color: var(--accent-color);">
+          🔍 Último Diagnóstico Salvo:
+        </div>
+        <ul class="audit-log-list">
+          ${savedLogs.map(l => `<li>${l}</li>`).join("")}
+        </ul>
+      ` : "";
+
       cardHTML += `
         <h4 style="font-size:0.95rem; margin-bottom:12px; color:var(--accent-color);">
-          🗄️ FASE 2: Banco de Dados, Seed e Queries SQL
+          🗄️ FASE 2: Banco de Dados, Seed e Queries SQL (Correção Automática)
         </h4>
-        <div style="margin-bottom:15px; background:#fff; padding:15px; border-radius:6px; border:1px solid #e0e0e0; max-width:300px;">
-          <label style="font-size:0.85rem; font-weight:600; display:block; margin-bottom:5px;">Nota da Fase 2 (máx 1,0 pt):</label>
-          <input type="number" step="0.1" min="0" max="1.0" id="e2_${teamKey}" value="${evalData.e2}" onchange="resetBtnState('${teamKey}')" style="padding:8px; font-size:1rem;">
+
+        <div class="sql-dropzone"
+             onclick="document.getElementById('file_e2_${teamKey}').click()"
+             ondragover="event.preventDefault(); this.classList.add('dragover');"
+             ondragleave="this.classList.remove('dragover');"
+             ondrop="event.preventDefault(); this.classList.remove('dragover'); handleTeamSqlUpload('${teamKey}', event.dataTransfer.files);">
+          <strong>📦 Arraste e solte o arquivo .ZIP (ou os 3 arquivos .SQL) desta equipe aqui</strong>
+          <div style="font-size: 0.82rem; color: #666; margin-top: 4px;">
+            Ou clique para selecionar (schema.sql, seed.sql, queries.sql)
+          </div>
+          <input type="file" id="file_e2_${teamKey}" multiple accept=".zip,.sql" style="display:none;" onchange="handleTeamSqlUpload('${teamKey}', this.files)">
         </div>
-        <button id="btn_save_${teamKey}" onclick="saveTeacherEval('${teamKey}')" class="${btnClass}">${btnText}</button>
+
+        <div id="diag_e2_${teamKey}" class="audit-diag-box" style="display: ${diagDisplay};">
+          ${diagHTML}
+        </div>
+
+        <div style="display: flex; align-items: flex-end; gap: 15px; flex-wrap: wrap; margin-top: 15px;">
+          <div style="background:#fff; padding:12px 15px; border-radius:6px; border:1px solid #e0e0e0; min-width: 220px;">
+            <label style="font-size:0.85rem; font-weight:600; display:block; margin-bottom:5px;">Nota Final da Fase 2 (máx 1,0 pt):</label>
+            <input type="number" step="0.1" min="0" max="1.0" id="e2_${teamKey}" value="${evalData.e2}" onchange="resetBtnState('${teamKey}')" style="padding:8px; font-size:1rem;">
+          </div>
+          <button id="btn_save_${teamKey}" onclick="saveTeacherEval('${teamKey}')" class="${btnClass}">${btnText}</button>
+        </div>
       `;
 
     } else if (activePhaseTab === 3) {
@@ -593,7 +897,6 @@ function renderTeacherEvals() {
   });
 }
 
-// Reseta o botão para Verde se o professor alterar algum rádio/nota antes de clicar em salvar novamente
 window.recalculatePhase1 = function(teamKey) {
   let e1Sum = 0;
   MOCKUP_CRITERIA.forEach(c => {
@@ -615,7 +918,6 @@ window.resetBtnState = function(teamKey) {
   }
 };
 
-// Salva a nota e converte o botão para a cor Vermelha com o texto "✓ Avaliado"
 window.saveTeacherEval = async function(teamKey) {
   const currentRecord = globalTeacherEvals[teamKey] || {
     mockupDetails: { c1: 0.0, c2: 0.0, c3: 0.0, c4: 0.0, c5: 0.0 },
@@ -631,6 +933,7 @@ window.saveTeacherEval = async function(teamKey) {
   let e2 = currentRecord.e2;
   let e3 = currentRecord.e3;
   let evaluatedPhases = currentRecord.evaluatedPhases || { 1: false, 2: false, 3: false };
+  let phase2Logs = currentRecord.phase2Logs || [];
 
   if (activePhaseTab === 1) {
     let e1Sum = 0;
@@ -649,9 +952,7 @@ window.saveTeacherEval = async function(teamKey) {
     if (inputE3) e3 = parseFloat(formatOneDecimal(parseFloat(inputE3.value) || 0));
   }
 
-  // Marca a fase atual como avaliada
   evaluatedPhases[activePhaseTab] = true;
-
   const totalTeamScore = parseFloat(formatOneDecimal(e1 + e2 + e3));
 
   const record = {
@@ -660,13 +961,13 @@ window.saveTeacherEval = async function(teamKey) {
     e2: e2,
     e3: e3,
     totalTeamScore: totalTeamScore,
-    evaluatedPhases: evaluatedPhases
+    evaluatedPhases: evaluatedPhases,
+    phase2Logs: phase2Logs
   };
 
   globalTeacherEvals[teamKey] = record;
   saveToLocalCache("teacherEvals", globalTeacherEvals);
 
-  // Altera visualmente o botão instantaneamente para Vermelho "✓ Avaliado"
   const btn = document.getElementById(`btn_save_${teamKey}`);
   if (btn) {
     btn.className = "btn-eval-state evaluated";

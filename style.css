@@ -324,3 +324,80 @@ th {
   background-color: #c0392b !important; /* Vermelho (Já Avaliado) */
   box-shadow: none;
 }
+
+/* ==========================================
+   ÁREA DE UPLOAD E DIAGNÓSTICO SQL (FASE 2)
+   ========================================== */
+.sql-dropzone {
+  border: 2.5px dashed var(--primary-color);
+  border-radius: 8px;
+  padding: 20px;
+  text-align: center;
+  background-color: #fffafa;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-bottom: 12px;
+}
+
+.sql-dropzone:hover, .sql-dropzone.dragover {
+  background-color: #fdecea;
+}
+
+.audit-diag-box {
+  background-color: #ffffff;
+  border: 1px solid #dcdfe6;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.audit-log-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audit-log-list li {
+  font-size: 0.88rem;
+  padding: 6px 10px;
+  background-color: #f8f9fa;
+  border-radius: 5px;
+  line-height: 1.4;
+}
+
+/* ==========================================
+   CARDS DE AVALIAÇÃO DE PARES (INDEX.HTML)
+   ========================================== */
+.question-card {
+  border-left: 4px solid var(--primary-color);
+  margin-bottom: 18px;
+}
+
+.question-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.options-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.option-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.2s;
+  font-weight: 500;
+}
+
+.option-label:hover {
+  background-color: #f8f9fa;
+}

@@ -10,9 +10,9 @@
     <!-- html2pdf Library para exportação de relatório PDF em tela -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
-    <!-- Firebase SDKs Compat (v8) -->
-    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <!-- JSZip e SQL.js para Correção Automática da Fase 2 (Banco de Dados) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
 </head>
 
 <body>
@@ -24,7 +24,12 @@
                 <p>3º DS | Backend Node.js | Prof. Marcelo</p>
             </div>
         </div>
-        <button class="btn-admin" id="btnExit">Sair</button>
+        <div style="display: flex; align-items: center; gap: 12px;">
+            <span id="firebaseStatusBadge" style="font-size: 0.82rem; font-weight: 600; padding: 6px 12px; border-radius: 20px; background: rgba(255,255,255,0.12); color: #f1c40f;">
+                ⏳ Verificando Firebase...
+            </span>
+            <button class="btn-admin" id="btnExit">Sair</button>
+        </div>
     </header>
 
     <main style="max-width: 1100px;">
@@ -49,16 +54,14 @@
         <div class="card">
             <h2>2. Lançamento de Notas do Professor</h2>
             <p style="margin-bottom: 15px; color: #666; font-size: 0.9rem;">
-                Selecione a fase para lançar as avaliações das equipes.
+                Selecione a fase para lançar as avaliações das equipes. Na <strong>Fase 2</strong>, arraste o arquivo <code>.zip</code> ou os 3 arquivos <code>.sql</code> para corrigir automaticamente.
             </p>
 
             <!-- Abas de Navegação -->
             <div class="tab-container">
-                <button class="tab-btn active" id="tabPhase1" onclick="switchPhaseTab(1)">📐 FASE 1 (Mockup - 1,0
-                    pt)</button>
+                <button class="tab-btn active" id="tabPhase1" onclick="switchPhaseTab(1)">📐 FASE 1 (Mockup - 1,0 pt)</button>
                 <button class="tab-btn" id="tabPhase2" onclick="switchPhaseTab(2)">🗄️ FASE 2 (Banco - 1,0 pt)</button>
-                <button class="tab-btn" id="tabPhase3" onclick="switchPhaseTab(3)">🚀 FASE 3 (MVP Node - 3,0
-                    pts)</button>
+                <button class="tab-btn" id="tabPhase3" onclick="switchPhaseTab(3)">🚀 FASE 3 (MVP Node - 3,0 pts)</button>
             </div>
 
             <!-- Conteineres dos Conteúdos das Abas -->
@@ -71,25 +74,19 @@
                 style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
                 <h2>3. Relatório Geral de Desempenho</h2>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                    <button class="btn-primary" id="btnExportPDF" style="width: auto; background-color: #27ae60;">Baixar
-                        Relatório (PDF)</button>
+                    <button class="btn-primary" id="btnExportPDF" style="width: auto; background-color: #27ae60;">Baixar Relatório (PDF)</button>
                     <button class="btn-primary" id="btnExportCSV" style="width: auto;">Baixar Relatório (CSV)</button>
-                    <button class="btn-primary" id="btnResetLocalStorage"
-                        style="width: auto; background-color: #e67e22;">Limpar Cache Local</button>
-                    <button class="btn-primary" id="btnResetData"
-                        style="width: auto; background-color: #c0392b;">Resetar Banco (Firebase + Local)</button>
+                    <button class="btn-primary" id="btnResetLocalStorage" style="width: auto; background-color: #e67e22;">Limpar Cache Local</button>
+                    <button class="btn-primary" id="btnResetData" style="width: auto; background-color: #c0392b;">Resetar Banco (Firebase + Local)</button>
                 </div>
             </div>
 
             <!-- Área Impressa/Exportada em PDF -->
             <div id="reportArea">
                 <div class="report-header" style="display: none;">
-                    <h2 style="text-align: center; color: #1a252f; margin-bottom: 5px;">COLÉGIO ESTADUAL SAGRADA FAMÍLIA
-                    </h2>
-                    <h3 style="text-align: center; color: #8b0000; margin-bottom: 15px;">Relatório Consolidado de Notas
-                        - Projeto AUTORIZA_CESF (3DS)</h3>
-                    <p style="text-align: center; font-size: 0.85rem; margin-bottom: 20px; color: #555;">Disciplina:
-                        Backend Node.js | Prof. Marcelo</p>
+                    <h2 style="text-align: center; color: #1a252f; margin-bottom: 5px;">COLÉGIO ESTADUAL SAGRADA FAMÍLIA</h2>
+                    <h3 style="text-align: center; color: #8b0000; margin-bottom: 15px;">Relatório Consolidado de Notas - Projeto AUTORIZA_CESF (3DS)</h3>
+                    <p style="text-align: center; font-size: 0.85rem; margin-bottom: 20px; color: #555;">Disciplina: Backend Node.js | Prof. Marcelo</p>
                 </div>
 
                 <div style="overflow-x: auto;">
