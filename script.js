@@ -494,23 +494,123 @@ window.deleteTeam = async function(teamKey) {
 };
 
 // ==========================================
-// 7. MOTOR DE CORREÇÃO AUTOMÁTICA FASE 2 (SQL)
+// 7. MOTOR DE CORREÇÃO AUTOMÁTICA FASE 2 (POSTGRESQL, MYSQL E SQLITE)
 // ==========================================
+function splitTopLevelCsv(str) {
+  const result = [];
+  let current = "";
+  let inQuote = false;
+  let quoteChar = "";
+  let parenDepth = 0;
+
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (inQuote) {
+      current += ch;
+      if (ch === quoteChar && str[i - 1] !== "\\") {
+        inQuote = false;
+      }
+    } else {
+      if (ch === "'" || ch === '"') {
+        inQuote = true;
+        quoteChar = ch;
+        current += ch;
+      } else if (ch === "(") {
+        parenDepth++;
+        current += ch;
+      } else if (ch === ")") {
+        parenDepth--;
+        current += ch;
+      } else if (ch === "," && parenDepth === 0) {
+        result.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+  }
+  if (current.trim()) result.push(current.trim());
+  return result;
+}
+
 function normalizeSQL(sql) {
-  return sql
+  let clean = sql
+    // Remove comentários de linha e de bloco
     .replace(/--.*$/gm, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
+    // Remove comandos de banco/esquema não suportados em memória
     .replace(/CREATE\s+DATABASE[\s\S]*?;/gi, "")
     .replace(/USE\s+[\w`"]+;/gi, "")
+    .replace(/SET\s+[\w_]+\s*=[\s\S]*?;/gi, "")
+    // Normaliza tipos auto-incrementais (MySQL e PostgreSQL)
     .replace(/INT\s+PRIMARY\s+KEY\s+AUTO_INCREMENT/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
     .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTO_INCREMENT/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
     .replace(/AUTO_INCREMENT/gi, "AUTOINCREMENT")
+    .replace(/BIGSERIAL\s+PRIMARY\s+KEY/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
     .replace(/SERIAL\s+PRIMARY\s+KEY/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
+    // Normaliza tipos de data/hora e funções do PostgreSQL
+    .replace(/TIMESTAMPTZ\s*(\(\d+\))?/gi, "TIMESTAMP")
+    .replace(/TIMESTAMP\s*\(\d+\)/gi, "TIMESTAMP")
+    .replace(/NOW\s*\(\s*\)/gi, "CURRENT_TIMESTAMP")
+    .replace(/([+-])\s*INTERVAL\s*'[^']+'/gi, "")
+    // Normaliza operadores e casts específicos do PostgreSQL
+    .replace(/::\s*\w+(\s*\([^)]+\))?/gi, "")
+    .replace(/\bILIKE\b/gi, "LIKE")
+    .replace(/ON\s+CONFLICT\s*\([^)]+\)\s*DO\s+NOTHING/gi, "")
+    // Normaliza opções de tabela do MySQL
     .replace(/ENGINE\s*=\s*\w+/gi, "")
     .replace(/DEFAULT\s+CHARSET\s*=\s*\w+/gi, "")
     .replace(/COLLATE\s*=?\s*[\w_]+/gi, "")
     .replace(/UNSIGNED/gi, "")
     .replace(/ENUM\s*\([^)]+\)/gi, "TEXT");
+
+  // Converte sintaxe PostgreSQL: FROM (VALUES (...), (...)) AS alias(col1, col2, ...)
+  clean = clean.replace(
+    /FROM\s*\(\s*VALUES\s*([\s\S]*?)\)\s*AS\s+(\w+)\s*\(([^)]+)\)/gi,
+    (match, valuesBlock, aliasName, colsList) => {
+      const colNames = splitTopLevelCsv(colsList);
+      const tupleStrings = [];
+      let depth = 0;
+      let inStr = false;
+      let strChar = "";
+      let start = -1;
+
+      for (let i = 0; i < valuesBlock.length; i++) {
+        const c = valuesBlock[i];
+        if (inStr) {
+          if (c === strChar && valuesBlock[i - 1] !== "\\") inStr = false;
+        } else {
+          if (c === "'" || c === '"') {
+            inStr = true;
+            strChar = c;
+          } else if (c === "(") {
+            if (depth === 0) start = i + 1;
+            depth++;
+          } else if (c === ")") {
+            depth--;
+            if (depth === 0 && start !== -1) {
+              tupleStrings.push(valuesBlock.slice(start, i));
+              start = -1;
+            }
+          }
+        }
+      }
+
+      if (tupleStrings.length === 0) return match;
+
+      const selectUnions = tupleStrings.map((tuple, idx) => {
+        const vals = splitTopLevelCsv(tuple);
+        if (idx === 0) {
+          return "SELECT " + vals.map((v, cIdx) => `${v} AS ${colNames[cIdx] || `col${cIdx}`}`).join(", ");
+        }
+        return "SELECT " + vals.join(", ");
+      });
+
+      return `FROM (${selectUnions.join(" UNION ALL ")}) AS ${aliasName}`;
+    }
+  );
+
+  return clean;
 }
 
 function runSqlAudit(filesMap) {
@@ -702,13 +802,11 @@ window.handleTeamSqlUpload = async function(teamKey, fileList) {
 
   const auditResult = runSqlAudit(sqlContents);
 
-  // Preenche o campo de nota automaticamente
   const inputE2 = document.getElementById(`e2_${teamKey}`);
   if (inputE2) {
     inputE2.value = auditResult.total;
   }
 
-  // Salva o log de diagnóstico na memória da equipe para persistir no Firebase
   if (!globalTeacherEvals[teamKey]) {
     globalTeacherEvals[teamKey] = {
       mockupDetails: { c1: 0, c2: 0, c3: 0, c4: 0, c5: 0 },
@@ -719,7 +817,6 @@ window.handleTeamSqlUpload = async function(teamKey, fileList) {
   }
   globalTeacherEvals[teamKey].phase2Logs = auditResult.logs;
 
-  // Renderiza o diagnóstico na tela
   const diagContainer = document.getElementById(`diag_e2_${teamKey}`);
   if (diagContainer) {
     diagContainer.style.display = "block";
@@ -734,6 +831,50 @@ window.handleTeamSqlUpload = async function(teamKey, fileList) {
   }
 
   resetBtnState(teamKey);
+};
+
+// ==========================================
+// 8. LIMPEZA SELETIVA DA FASE 2 (PRESERVANDO FASE 1 E FASE 3)
+// ==========================================
+window.resetPhase2Only = async function() {
+  const teamKeys = Object.keys(globalTeams);
+  if (teamKeys.length === 0) {
+    alert("Nenhuma equipe cadastrada.");
+    return;
+  }
+
+  const confirmReset = confirm(
+    "Deseja limpar APENAS as notas e diagnósticos da FASE 2 (Banco de Dados) de todas as equipes?\n\n✅ As notas da FASE 1 (Mockup) e FASE 3 serão mantidas intactas."
+  );
+
+  if (!confirmReset) return;
+
+  try {
+    for (const teamKey of teamKeys) {
+      if (globalTeacherEvals[teamKey]) {
+        const current = globalTeacherEvals[teamKey];
+        const e1 = parseFloat(current.e1) || 0.0;
+        const e3 = parseFloat(current.e3) || 0.0;
+
+        current.e2 = 0.0;
+        current.phase2Logs = [];
+        current.evaluatedPhases = current.evaluatedPhases || { 1: false, 2: false, 3: false };
+        current.evaluatedPhases[2] = false;
+        current.totalTeamScore = parseFloat(formatOneDecimal(e1 + e3));
+
+        globalTeacherEvals[teamKey] = current;
+        await set(ref(database, `${DB_NODE}/teacherEvals/${teamKey}`), current);
+      }
+    }
+
+    saveToLocalCache("teacherEvals", globalTeacherEvals);
+    alert("Fase 2 limpa com sucesso! As notas da Fase 1 foram preservadas.");
+    loadAdminDashboard();
+  } catch (err) {
+    saveToLocalCache("teacherEvals", globalTeacherEvals);
+    alert("Fase 2 limpa no cache local (verifique a conexão com o Firebase).");
+    loadAdminDashboard();
+  }
 };
 
 // ---- ABAS E AVALIAÇÃO DO PROFESSOR COM BOTÃO VERDE / VERMELHO ----
@@ -759,6 +900,21 @@ function renderTeacherEvals() {
   if (teamKeys.length === 0) {
     container.innerHTML = "<p style='color:#777;'>Cadastre as equipes primeiro para poder lançar as notas.</p>";
     return;
+  }
+
+  // Barra de ação exclusiva da Aba Fase 2 para limpar apenas a Fase 2
+  if (activePhaseTab === 2) {
+    const phase2Toolbar = document.createElement("div");
+    phase2Toolbar.style.cssText = "display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#fff8e7; border:1px solid #f39c12; padding:12px 16px; border-radius:8px; margin-bottom:18px;";
+    phase2Toolbar.innerHTML = `
+      <span style="font-size:0.88rem; color:#7f6000;">
+        <strong>Motor SQL Atualizado:</strong> Compatível com PostgreSQL, MySQL e SQLite.
+      </span>
+      <button onclick="resetPhase2Only()" class="btn-primary" style="width:auto; background-color:#e67e22; padding:8px 14px; font-size:0.85rem;">
+        🧹 Limpar Apenas Fase 2 (Manter Fase 1)
+      </button>
+    `;
+    container.appendChild(phase2Toolbar);
   }
 
   teamKeys.forEach(teamKey => {
