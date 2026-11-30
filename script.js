@@ -52,12 +52,486 @@ const DEDUCTION_MAP = {
   "nao_ajudou": 0.6
 };
 
+// ==========================================
+// 2.1 BANCO DE 50 QUESTÕES — RECUPERAÇÃO BLOCO 2 (AUTORIZA_CESF)
+// ==========================================
+const QUESTION_BANK = [
+  // --- BLOCO A: ARQUITETURA NODE.JS, EXPRESS E HTTP/REST (1 a 15) ---
+  {
+    q: "No backend Node.js do projeto AUTORIZA_CESF, qual método HTTP é semanticamente mais adequado para registrar apenas o horário de retorno e alterar o status de uma autorização existente de 'ATIVA' para 'CONCLUIDA'?",
+    opts: ["GET /api/autorizacoes/:id", "POST /api/autorizacoes/:id/retorno", "PATCH /api/autorizacoes/:id/retorno", "DELETE /api/autorizacoes/:id"],
+    ans: 2
+  },
+  {
+    q: "Por que o middleware `express.json()` é obrigatório no servidor Express antes da definição das rotas `POST` e `PATCH`?",
+    opts: [
+      "Para compactar automaticamente todas as respostas HTML em GZIP.",
+      "Para interpretar o corpo (body) das requisições com Content-Type application/json e popular `req.body`.",
+      "Para validar tokens JWT armazenados nos cookies do navegador.",
+      "Para impedir ataques de SQL Injection nas consultas ao banco."
+    ],
+    ans: 1
+  },
+  {
+    q: "Ao tentar emitir uma saída para um aluno que já possui uma autorização em aberto ('ATIVA' ou 'PENDENTE'), qual código de status HTTP representa corretamente esse conflito de regra de negócio?",
+    opts: ["200 OK", "201 Created", "404 Not Found", "409 Conflict"],
+    ans: 3
+  },
+  {
+    q: "Qual é a finalidade principal da configuração de CORS (`cors()`) no servidor backend do AUTORIZA_CESF?",
+    opts: [
+      "Criptografar as senhas dos professores antes de gravar no banco.",
+      "Controlar quais origens (domínios/portas do frontend) têm permissão para consumir a API no navegador.",
+      "Limitar o número máximo de conexões simultâneas no pool do PostgreSQL.",
+      "Gerar chaves primárias UUID automaticamente nas tabelas."
+    ],
+    ans: 1
+  },
+  {
+    q: "No Express, o que ocorre se um middleware de autenticação (`autenticar`) verificar que o cabeçalho `Authorization` está ausente e NÃO chamar `next()`?",
+    opts: [
+      "A requisição fica travada indefinidamente até o cliente receber timeout, a menos que o middleware envie uma resposta (ex: `res.status(401).json(...)`).",
+      "O Express executa automaticamente a próxima rota registrada.",
+      "O servidor reinicia para limpar a sessão inválida.",
+      "O navegador redireciona automaticamente para o Google OAuth."
+    ],
+    ans: 0
+  },
+  {
+    q: "Qual código HTTP deve ser retornado pela rota `POST /api/autorizacoes` quando uma nova ficha de saída é gravada com sucesso no banco de dados?",
+    opts: ["201 Created", "204 No Content", "302 Found", "400 Bad Request"],
+    ans: 0
+  },
+  {
+    q: "No projeto AUTORIZA_CESF, qual a diferença prática entre `req.params` e `req.query` em uma API Express?",
+    opts: [
+      "`req.params` lê dados do formulário POST; `req.query` lê cabeçalhos HTTP.",
+      "`req.params` captura segmentos dinâmicos da rota (como `:id` em `/autorizacoes/:id`); `req.query` captura parâmetros após `?` (como `?status=ATIVA`).",
+      "`req.params` só funciona com números inteiros; `req.query` só aceita texto.",
+      "Não há diferença; ambos são sinônimos no Express 5."
+    ],
+    ans: 1
+  },
+  {
+    q: "Por que as credenciais do banco de dados (`DATABASE_URL`) e o segredo do token (`JWT_SECRET`) devem ficar em um arquivo `.env` listado no `.gitignore`?",
+    opts: [
+      "Porque o Node.js não consegue ler strings com mais de 32 caracteres diretamente no código.",
+      "Para evitar o vazamento de chaves sensíveis e acesso não autorizado ao banco no repositório Git.",
+      "Para acelerar a execução das queries SQL em produção.",
+      "Porque o Express exige um arquivo `.env` para habilitar o roteamento."
+    ],
+    ans: 1
+  },
+  {
+    q: "O que significa a propriedade `\"type\": \"module\"` no arquivo `package.json` de um projeto Node.js?",
+    opts: [
+      "Permite o uso nativo de ES Modules (`import` e `export`) nos arquivos `.js`.",
+      "Obriga o projeto a ser compilado com TypeScript antes de rodar.",
+      "Ativa o banco de dados SQLite embutido no navegador.",
+      "Desativa o uso de dependências externas instaladas via `npm`."
+    ],
+    ans: 0
+  },
+  {
+    q: "Quando um professor tenta acessar uma rota exclusiva da direção/inspetoria estando devidamente autenticado, qual código HTTP expressa 'autenticado, porém sem permissão'?",
+    opts: ["401 Unauthorized", "403 Forbidden", "405 Method Not Allowed", "500 Internal Server Error"],
+    ans: 1
+  },
+  {
+    q: "Qual comando no `package.json` (`\"dev\": \"node --watch server.js\"`) facilita o desenvolvimento do backend no Node.js moderno?",
+    opts: [
+      "Executa os testes unitários a cada requisição recebida.",
+      "Reinicia automaticamente o processo do servidor sempre que um arquivo monitorado é alterado.",
+      "Faz o deploy automático para o Supabase a cada salvamento.",
+      "Converte código JavaScript em consultas SQL."
+    ],
+    ans: 1
+  },
+  {
+    q: "Em uma arquitetura em camadas (`routes` -> `controllers` -> `services` -> `models`), qual é a responsabilidade da camada `services`?",
+    opts: [
+      "Definir as cores CSS e o layout responsivo das telas.",
+      "Concentrar as regras de negócio (como validar limite de banheiro, horário de recreio e expiração).",
+      "Escutar a porta TCP e interpretar cabeçalhos HTTP brutos.",
+      "Armazenar imagens estáticas e logotipos da escola."
+    ],
+    ans: 1
+  },
+  {
+    q: "Ao consumir a API no frontend usando `fetch('/api/autorizacoes', { method: 'POST', ... })`, por que devemos verificar `if (!response.ok)` antes de assumir sucesso?",
+    opts: [
+      "Porque o `fetch` só rejeita a Promise em falhas de rede, e não em respostas HTTP de erro como 400, 401, 403 ou 500.",
+      "Porque o `fetch` não suporta o método POST sem essa verificação.",
+      "Para converter automaticamente XML em JSON.",
+      "Porque o navegador bloqueia respostas 201 sem esse `if`."
+    ],
+    ans: 0
+  },
+  {
+    q: "Qual código de status HTTP indica que os dados enviados pelo cliente falharam na validação de formato (ex.: destino inválido ou `aluno_id` ausente)?",
+    opts: ["204 No Content", "400 Bad Request", "401 Unauthorized", "503 Service Unavailable"],
+    ans: 1
+  },
+  {
+    q: "Em um sistema onde o estudante não porta celular em sala, como ocorre o fluxo operacional básico do AUTORIZA_CESF?",
+    opts: [
+      "O aluno lê um QR Code com o próprio celular na porta do banheiro.",
+      "O professor emite a autorização no sistema e o inspetor consulta/valida a saída e registra o retorno em seu painel.",
+      "O aluno envia um e-mail para a secretaria a cada saída.",
+      "O sistema imprime um comprovante térmico obrigatório antes de abrir a porta."
+    ],
+    ans: 1
+  },
+
+  // --- BLOCO B: BANCO DE DADOS RELACIONAL, SQL, SUPABASE E FIREBASE (16 a 33) ---
+  {
+    q: "No modelo relacional do AUTORIZA_CESF (`usuarios`, `turmas`, `alunos`, `autorizacoes`), qual tabela deve armazenar as chaves estrangeiras `aluno_id` e `professor_id`?",
+    opts: ["turmas", "alunos", "autorizacoes", "usuarios"],
+    ans: 2
+  },
+  {
+    q: "Qual é o efeito prático de ativar restrições de chave estrangeira (`FOREIGN KEY`) entre `autorizacoes(aluno_id)` e `alunos(id)`?",
+    opts: [
+      "Permite registrar saídas para alunos inexistentes e depois criá-los.",
+      "Garante integridade referencial, impedindo inserir uma autorização para um `aluno_id` que não existe ou excluir um aluno com histórico vinculado sem tratamento.",
+      "Ordena automaticamente todas as consultas SELECT por ordem alfabética.",
+      "Criptografa o nome do aluno no disco."
+    ],
+    ans: 1
+  },
+  {
+    q: "Por que devemos utilizar queries parametrizadas (ex.: `$1, $2` no `pg` ou `?` no SQLite) em vez de concatenar variáveis diretamente na string SQL?",
+    opts: [
+      "Para permitir que o banco ignore chaves primárias duplicadas.",
+      "Para prevenir vulnerabilidades de SQL Injection e tratar corretamente caracteres especiais.",
+      "Porque o PostgreSQL não aceita aspas simples em comandos SELECT.",
+      "Para reduzir o tamanho do arquivo `package.json`."
+    ],
+    ans: 1
+  },
+  {
+    q: "Em uma consulta SQL para listar as saídas ativas exibindo o nome do aluno e o nome da turma, qual cláusula combina as tabelas `autorizacoes`, `alunos` e `turmas`?",
+    opts: ["GROUP BY", "INNER JOIN", "UNION ALL", "ALTER TABLE"],
+    ans: 1
+  },
+  {
+    q: "Qual consulta SQL retorna corretamente apenas as autorizações em que o aluno ainda está fora de sala (sem horário de retorno registrado)?",
+    opts: [
+      "SELECT * FROM autorizacoes WHERE horario_retorno = 0;",
+      "SELECT * FROM autorizacoes WHERE horario_retorno IS NULL AND status = 'ATIVA';",
+      "SELECT * FROM autorizacoes WHERE status != NULL;",
+      "SELECT * FROM autorizacoes HAVING retorno = FALSE;"
+    ],
+    ans: 1
+  },
+  {
+    q: "Qual é a função do arquivo `seed.sql` na estrutura de banco de dados do projeto?",
+    opts: [
+      "Apagar todas as tabelas do banco em produção.",
+      "Popular o banco com dados iniciais de teste/demonstração (turmas, usuários, alunos e exemplos de saídas).",
+      "Definir as regras de firewall do servidor Linux.",
+      "Converter o banco SQLite em Firebase Firestore."
+    ],
+    ans: 1
+  },
+  {
+    q: "Qual restrição SQL (`CHECK` ou `UNIQUE`) impede que dois alunos sejam cadastrados com o mesmo número de matrícula na tabela `alunos`?",
+    opts: ["NOT NULL", "DEFAULT", "UNIQUE", "FOREIGN KEY"],
+    ans: 2
+  },
+  {
+    q: "Por que o uso de um `Pool` de conexões (`new Pool(...)` no pacote `pg`) é preferível a abrir e fechar uma nova conexão TCP a cada requisição HTTP?",
+    opts: [
+      "Porque reutiliza conexões já estabelecidas com o PostgreSQL, reduzindo latência e evitando esgotar o limite de conexões do banco.",
+      "Porque dispensa o uso de senha no arquivo `.env`.",
+      "Porque transforma o PostgreSQL em um banco NoSQL.",
+      "Porque executa backups automáticos a cada 5 segundos."
+    ],
+    ans: 0
+  },
+  {
+    q: "Quando dois professores tentam liberar alunos da mesma turma para o banheiro exatamente ao mesmo tempo, qual recurso de banco de dados evita que o limite simultâneo seja ultrapassado?",
+    opts: [
+      "Ordenação com `ORDER BY id DESC`.",
+      "Uso de transações com isolamento/bloqueio adequado (`BEGIN` / `COMMIT`) ao verificar a contagem e inserir a saída.",
+      "Uso de CSS `display: none` no botão.",
+      "Armazenamento do contador apenas em uma variável `let` no navegador."
+    ],
+    ans: 1
+  },
+  {
+    q: "No código de erro do PostgreSQL capturado no backend (`erro.code`), o que indica o código `'23505'`?",
+    opts: [
+      "Falha de conexão com a internet.",
+      "Violação de restrição de unicidade (`unique_violation` — registro duplicado).",
+      "Tabela inexistente no esquema.",
+      "Token JWT expirado."
+    ],
+    ans: 1
+  },
+  {
+    q: "Nas equipes que utilizaram Firebase Firestore (arquitetura BaaS), qual função permite atualizar a tela do inspetor em tempo real sempre que um professor cria ou encerra uma saída, sem precisar recarregar a página?",
+    opts: ["getDocs()", "onSnapshot()", "localStorage.getItem()", "JSON.stringify()"],
+    ans: 1
+  },
+  {
+    q: "No Firebase Firestore, por que manter a regra `allow read, write: if request.auth != null;` é considerado inseguro para produção no AUTORIZA_CESF?",
+    opts: [
+      "Porque impede que qualquer usuário faça login com e-mail e senha.",
+      "Porque permite que qualquer usuário autenticado (inclusive um aluno ou inspetor) altere ou apague qualquer documento do banco sem restrição de perfil.",
+      "Porque limita o banco a apenas 10 registros por dia.",
+      "Porque bloqueia o acesso via dispositivos móveis."
+    ],
+    ans: 1
+  },
+  {
+    q: "No Supabase, qual é o papel das políticas de **RLS (Row Level Security)** quando o frontend consulta o banco diretamente via `@supabase/supabase-js`?",
+    opts: [
+      "Comprimir as imagens de perfil dos alunos.",
+      "Garantir no nível do banco PostgreSQL quem pode ler, inserir, atualizar ou excluir cada linha conforme o usuário autenticado.",
+      "Substituir a necessidade de chaves primárias nas tabelas.",
+      "Gerar gráficos em PDF no navegador."
+    ],
+    ans: 1
+  },
+  {
+    q: "Qual comando SQL permite gerar um relatório agrupado mostrando a quantidade total de saídas por destino (Banheiro, Biblioteca, Setor Pedagógico, Outro)?",
+    opts: [
+      "SELECT destino, COUNT(*) AS total FROM autorizacoes GROUP BY destino ORDER BY total DESC;",
+      "SELECT destino, SUM(id) FROM autorizacoes WHERE destino = 'TODOS';",
+      "SELECT DISTINCT destino FROM autorizacoes LIMIT 1;",
+      "SELECT COUNT(destino) FROM turmas JOIN autorizacoes;"
+    ],
+    ans: 0
+  },
+  {
+    q: "Em bancos relacionais, por que armazenamos `turma_id` (chave estrangeira) na tabela `alunos` em vez de repetir o texto `'3º DS'` em cada linha?",
+    opts: [
+      "Para aplicar normalização, evitar redundância/inconsistência de nomes e facilitar atualizações cadastrais.",
+      "Porque campos de texto (`VARCHAR`) não podem ser indexados no SQL.",
+      "Porque o JavaScript não consegue filtrar arrays por strings.",
+      "Para impedir que uma turma tenha mais de 10 alunos."
+    ],
+    ans: 0
+  },
+  {
+    q: "No SQLite ou PostgreSQL, qual é o comportamento de `COUNT(retorno_em)` em comparação com `COUNT(*)`?",
+    opts: [
+      "`COUNT(retorno_em)` conta apenas as linhas onde `retorno_em` NÃO é `NULL` (saídas já concluídas), enquanto `COUNT(*)` conta todas as linhas.",
+      "Ambos retornam exatamente o mesmo valor sempre.",
+      "`COUNT(retorno_em)` soma os minutos de todas as saídas.",
+      "`COUNT(*)` ignora registros criados no dia atual."
+    ],
+    ans: 0
+  },
+  {
+    q: "Qual é o risco de salvar o cadastro oficial de turmas e alunos apenas no `localStorage` do navegador do professor?",
+    opts: [
+      "O `localStorage` expira automaticamente a cada 30 segundos.",
+      "Os dados ficam isolados apenas naquele navegador/computador e não são compartilhados com outros professores nem com o inspetor.",
+      "O `localStorage` envia os dados publicamente para mecanismos de busca.",
+      "O navegador bloqueia qualquer leitura de `localStorage` em páginas HTTPS."
+    ],
+    ans: 1
+  },
+  {
+    q: "Qual comando DDL cria a tabela `autorizacoes` garantindo que `horario_saida` receba automaticamente a data/hora atual caso não seja informado?",
+    opts: [
+      "horario_saida TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "horario_saida VARCHAR(10) UNIQUE NULL",
+      "horario_saida INTEGER PRIMARY KEY",
+      "horario_saida BOOLEAN DEFAULT FALSE"
+    ],
+    ans: 0
+  },
+
+  // --- BLOCO C: AUTENTICAÇÃO, SEGURANÇA E REGRAS DE NEGÓCIO (34 a 50) ---
+  {
+    q: "Por que as senhas dos usuários na tabela `usuarios` devem ser armazenadas com `bcryptjs` ou `PBKDF2` em vez de texto puro ou MD5 simples?",
+    opts: [
+      "Porque algoritmos de hash lentos com salt protegem contra ataques de força bruta e tabelas rainbow caso o banco seja vazado.",
+      "Porque o `bcryptjs` permite recuperar a senha original do professor por e-mail.",
+      "Porque o JSON não suporta senhas com caracteres especiais.",
+      "Porque o navegador exige senhas criptografadas antes de enviar o formulário."
+    ],
+    ans: 0
+  },
+  {
+    q: "Em uma API que utiliza autenticação via **JWT (JSON Web Token)**, onde o frontend normalmente envia o token nas requisições autenticadas?",
+    opts: [
+      "Na URL pública como `?senha=...`.",
+      "No cabeçalho HTTP `Authorization: Bearer <token>` (ou em cookie `HttpOnly`).",
+      "No atributo `alt` das imagens da página.",
+      "No arquivo `robots.txt` do servidor."
+    ],
+    ans: 1
+  },
+  {
+    q: "Qual vantagem de segurança um cookie marcado com `HttpOnly; SameSite=Strict` oferece em relação ao armazenamento de tokens no `localStorage`?",
+    opts: [
+      "Permite que qualquer script de terceiros leia o token facilmente.",
+      "Impede que scripts JavaScript maliciosos (ataques XSS) acessem o token via `document.cookie` e reduz riscos de CSRF.",
+      "Aumenta a validade do token para 10 anos.",
+      "Dispensa o uso de HTTPS em servidores públicos."
+    ],
+    ans: 1
+  },
+  {
+    q: "Se um aluno tentar alterar o HTML no DevTools do navegador para habilitar o botão 'Autorizar Saída' estando logado como `ALUNO`, o que garante que a operação seja bloqueada?",
+    opts: [
+      "O CSS `pointer-events: none`.",
+      "A validação de perfil (`requireRole` / `permitirPerfis`) executada no servidor/backend antes de gravar no banco.",
+      "O atributo `disabled` no `<button>` HTML.",
+      "O título (`<title>`) da página."
+    ],
+    ans: 1
+  },
+  {
+    q: "No sistema AUTORIZA_CESF, qual regra de negócio evita que um aluno burle o controle pedindo saída para dois professores diferentes ao mesmo tempo?",
+    opts: [
+      "Verificar se já existe registro com status `'ATIVA'` ou `'PENDENTE'` para aquele `aluno_id` antes de emitir uma nova autorização.",
+      "Limitar o tamanho do nome do aluno a 20 caracteres.",
+      "Exigir que o aluno digite a senha do inspetor.",
+      "Apagar o histórico anterior toda vez que o aluno sai."
+    ],
+    ans: 0
+  },
+  {
+    q: "Como o sistema calcula se uma saída ativa está com **tempo excedido** em tempo real?",
+    opts: [
+      "Comparando a diferença entre o timestamp atual (`Date.now()`) e o `horario_saida` com o tempo limite configurado (ex.: 10 ou 15 minutos).",
+      "Contando quantos cliques o inspetor deu na tela.",
+      "Verificando se o número da matrícula do aluno é par ou ímpar.",
+      "Multiplicando o `turma_id` pelo `professor_id`."
+    ],
+    ans: 0
+  },
+  {
+    q: "Sobre a regra de **bloqueio durante o recreio alternado**, qual comportamento é esperado do backend do AUTORIZA_CESF?",
+    opts: [
+      "Bloquear novas emissões/saídas da turma durante a faixa de horário do intervalo daquela turma, mas continuar permitindo registrar o **retorno** de quem já estava fora.",
+      "Bloquear também o registro de retorno até o fim do turno.",
+      "Deslogar todos os professores automaticamente durante o recreio.",
+      "Excluir todas as autorizações pendentes do banco."
+    ],
+    ans: 0
+  },
+  {
+    q: "Por que validar o domínio institucional (ex.: `@escola.pr.gov.br`) ou vincular o professor às suas turmas (`professor_turmas`) melhora a governança do sistema?",
+    opts: [
+      "Garante que apenas contas institucionais autorizadas acessem o painel e que cada professor gerencie apenas suas respectivas turmas.",
+      "Permite que qualquer conta `@gmail.com` cadastre novos administradores.",
+      "Elimina a necessidade de senha no login.",
+      "Faz o servidor rodar sem banco de dados."
+    ],
+    ans: 0
+  },
+  {
+    q: "O que acontece em uma SPA (Single Page Application) se você atualizar o conteúdo da lista com `innerHTML` sem higienizar textos digitados pelo usuário (como o campo 'Outro destino')?",
+    opts: [
+      "O banco de dados SQLite é apagado.",
+      "Abre-se uma brecha de **XSS (Cross-Site Scripting)** caso o texto contenha tags HTML/JS maliciosas.",
+      "O servidor Express retorna erro 404.",
+      "O navegador converte o texto automaticamente em PDF."
+    ],
+    ans: 1
+  },
+  {
+    q: "Qual é a finalidade de implementar *rate limiting* (limite de tentativas por minuto) na rota `POST /api/login`?",
+    opts: [
+      "Impedir que dois professores loguem no mesmo dia.",
+      "Mitigar ataques automatizados de força bruta e adivinhação de senhas.",
+      "Acelerar o carregamento das fontes do Google.",
+      "Garantir que o token JWT nunca expire."
+    ],
+    ans: 1
+  },
+  {
+    q: "No ciclo de vida completo de uma autorização (`PENDENTE` -> `ATIVA`/`EM_ANDAMENTO` -> `CONCLUIDA`/`FINALIZADA`), qual informação é essencial gravar na etapa final?",
+    opts: [
+      "Apenas o endereço IP do aluno.",
+      "O `horario_retorno` exato e a mudança de status para concluída/finalizada, preservando o registro no histórico.",
+      "A exclusão física (`DELETE`) da linha na tabela `autorizacoes`.",
+      "A alteração da senha do professor."
+    ],
+    ans: 1
+  },
+  {
+    q: "Por que não se deve apagar (`DELETE`) o registro da autorização quando o aluno retorna para a sala?",
+    opts: [
+      "Porque o SQL não permite comandos `DELETE` em tabelas com chave estrangeira.",
+      "Porque manter o histórico permite auditoria pedagógica, relatórios de frequência de saída por aluno/turma e cálculo de tempo médio fora de sala.",
+      "Porque o navegador trava se a tabela ficar vazia.",
+      "Porque o `localStorage` exige pelo menos 100 registros."
+    ],
+    ans: 1
+  },
+  {
+    q: "Ao desenvolver uma tela responsiva (*mobile-first*) para o inspetor que circula pelos corredores com tablet ou celular, qual prática de UI é mais adequada?",
+    opts: [
+      "Exibir tabelas com 15 colunas fixas de 200px sem rolagem.",
+      "Usar cards legíveis com destaque visual de status/tempo, busca rápida por nome/turma e botão de ação ('Registrar Retorno') de fácil toque.",
+      "Exigir que o inspetor digite o ID numérico de 36 caracteres da autorização.",
+      "Ocultar o nome da turma para economizar espaço."
+    ],
+    ans: 1
+  },
+  {
+    q: "Quando o frontend faz uma requisição para `PATCH /api/autorizacoes/42/retorno` e recebe status `404` ou `409`, qual feedback de UX deve ser apresentado ao inspetor?",
+    opts: [
+      "Fechar a aba do navegador silenciosamente.",
+      "Exibir uma mensagem clara informando que a autorização já foi concluída, expirou ou não foi encontrada, e atualizar a lista.",
+      "Redirecionar o usuário para a tela de cadastro de turmas.",
+      "Repetir a mesma requisição em loop infinito."
+    ],
+    ans: 1
+  },
+  {
+    q: "Por que é uma boa prática comparar hashes de autenticação em tempo constante (`crypto.timingSafeEqual`) no backend?",
+    opts: [
+      "Para evitar ataques de temporização (*timing attacks*) que tentam inferir bytes válidos comparando o tempo de resposta do servidor.",
+      "Para reduzir o consumo de memória RAM do SQLite.",
+      "Para permitir senhas vazias em ambiente de produção.",
+      "Para ordenar tokens JWT em ordem alfabética."
+    ],
+    ans: 0
+  },
+  {
+    q: "Em um projeto colaborativo com Git e GitHub (como o AUTORIZA_CESF), qual arquivo lista dependências e scripts de execução (`start`, `dev`, `test`) sem incluir a pasta pesada `node_modules`?",
+    opts: ["index.html", "package.json", "schema.sql", "style.css"],
+    ans: 1
+  },
+  {
+    q: "Se uma autorização pendente de validação pelo inspetor possuir validade máxima de 5 minutos, o que deve acontecer caso o aluno não passe pela inspeção dentro desse prazo?",
+    opts: [
+      "O sistema deve marcá-la como `EXPIRADA` para evitar que uma ficha antiga seja usada horas depois sem ciência do professor.",
+      "O sistema deve renovar automaticamente por mais 4 horas.",
+      "O aluno deve ser excluído da tabela `alunos`.",
+      "O status deve mudar diretamente para `CONCLUIDA` com tempo zero."
+    ],
+    ans: 0
+  }
+];
+
 // Caches Globais de Memória
 let globalTeams = {};
 let globalTeacherEvals = {};
 let globalPeerEvals = {};
+let globalRecoveryExams = {};
 let activePhaseTab = 1;
 let sqlEngine = null;
+
+// Estado da Prova de Recuperação em Andamento
+let examState = {
+  active: false,
+  student: "",
+  studentKey: "",
+  questions: [],
+  infractions: 0,
+  maxInfractions: 3,
+  submitting: false,
+  startedAt: null
+};
 
 // ==========================================
 // 3. CAMADA DE PERSISTÊNCIA REDUNDANTE (LOCALSTORAGE)
@@ -141,7 +615,7 @@ async function initSqlEngine() {
 }
 
 // ==========================================
-// 5. LÓGICA DO ALUNO (AVALIAÇÃO DE PARES)
+// 5. LÓGICA DO ALUNO (AVALIAÇÃO DE PARES + RECUPERAÇÃO BLOCO 2)
 // ==========================================
 async function initStudentPage() {
   const select = document.getElementById("studentSelect");
@@ -153,6 +627,9 @@ async function initStudentPage() {
     select.appendChild(opt);
   });
 
+  // Injeta dinamicamente o seletor de atividade (Avaliação de Pares vs. Recuperação Bloco 2)
+  injectActivitySelector();
+
   document.getElementById("btnAdminAccess").addEventListener("click", () => {
     const pass = prompt("Digite a senha do Administrador:");
     if (pass === "masaju1820") {
@@ -162,8 +639,79 @@ async function initStudentPage() {
     }
   });
 
-  document.getElementById("btnStartPeerEval").addEventListener("click", startPeerEval);
+  document.getElementById("btnStartPeerEval").addEventListener("click", handleStudentActionStart);
   document.getElementById("peerEvalForm").addEventListener("submit", submitPeerEval);
+}
+
+function injectActivitySelector() {
+  const cardLogin = document.getElementById("cardLogin");
+  const btnStart = document.getElementById("btnStartPeerEval");
+  const studentSelect = document.getElementById("studentSelect");
+  if (!cardLogin || !btnStart || !studentSelect) return;
+
+  // Atualiza descrição inicial
+  const introP = cardLogin.querySelector("p");
+  if (introP) {
+    introP.innerHTML = `Selecione seu nome e escolha a atividade desejada no sistema <strong>AUTORIZA_CESF</strong>.`;
+  }
+
+  const modeGroup = document.createElement("div");
+  modeGroup.className = "form-group";
+  modeGroup.id = "activityModeGroup";
+  modeGroup.style.display = "none";
+  modeGroup.innerHTML = `
+    <label for="activityModeSelect">O que você deseja fazer agora?</label>
+    <select id="activityModeSelect">
+      <option value="peer">🤝 Avaliar os Pares da Equipe</option>
+      <option value="recovery">📝 Realizar Recuperação de Estudos — Bloco 2 (5,0 pts)</option>
+    </select>
+    <div id="recoverySecurityNotice" style="display:none; margin-top: 12px; padding: 12px 14px; border-radius: 6px; background: #fff5f5; border: 1px solid #f5c6cb; color: #8b0000; font-size: 0.86rem; line-height: 1.45;">
+      <strong>⚠️ Atenção — Modo Prova Monitorada (Anti-Cola):</strong><br>
+      • Serão sorteadas <strong>25 questões</strong> (0,2 pt cada = 5,0 pts).<br>
+      • <strong>NÃO troque de aba, não minimize o navegador e não clique fora da janela</strong> durante a prova.<br>
+      • Cada saída de foco registra uma infração. Na <strong>3ª infração</strong>, a prova será encerrada e enviada automaticamente com as respostas marcadas até o momento.
+    </div>
+  `;
+
+  cardLogin.insertBefore(modeGroup, btnStart);
+
+  const modeSelect = document.getElementById("activityModeSelect");
+  const securityNotice = document.getElementById("recoverySecurityNotice");
+
+  studentSelect.addEventListener("change", () => {
+    if (studentSelect.value) {
+      modeGroup.style.display = "block";
+    } else {
+      modeGroup.style.display = "none";
+    }
+  });
+
+  modeSelect.addEventListener("change", () => {
+    if (modeSelect.value === "recovery") {
+      btnStart.textContent = "Iniciar Prova de Recuperação (Bloco 2)";
+      securityNotice.style.display = "block";
+    } else {
+      btnStart.textContent = "Iniciar Avaliação de Pares";
+      securityNotice.style.display = "none";
+    }
+  });
+}
+
+async function handleStudentActionStart() {
+  const selectedStudent = document.getElementById("studentSelect").value;
+  if (!selectedStudent) {
+    alert("Por favor, selecione seu nome!");
+    return;
+  }
+
+  const modeEl = document.getElementById("activityModeSelect");
+  const mode = modeEl ? modeEl.value : "peer";
+
+  if (mode === "recovery") {
+    await startRecoveryExam(selectedStudent);
+  } else {
+    await startPeerEval();
+  }
 }
 
 async function startPeerEval() {
@@ -308,6 +856,371 @@ async function submitPeerEval(e) {
 }
 
 // ==========================================
+// 5.1 RECUPERAÇÃO DE ESTUDOS — BLOCO 2 (25 DE 50 QUESTÕES + ANTI-COLA)
+// ==========================================
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function draw25RandomizedQuestions() {
+  const selected25 = shuffleArray(QUESTION_BANK).slice(0, 25);
+  return selected25.map((item, qIdx) => {
+    const indexedOpts = item.opts.map((text, idx) => ({
+      text,
+      isCorrect: idx === item.ans
+    }));
+    const shuffledOpts = shuffleArray(indexedOpts);
+    return {
+      number: qIdx + 1,
+      question: item.q,
+      options: shuffledOpts
+    };
+  });
+}
+
+async function startRecoveryExam(selectedStudent) {
+  const studentKey = sanitizeKey(selectedStudent);
+
+  try {
+    // Verifica se o aluno já realizou a recuperação (LocalStorage + Firebase)
+    let existingExam = getFromLocalCache(`recoveryExam_${studentKey}`);
+    if (!existingExam) {
+      const dbRef = ref(database);
+      const snap = await get(child(dbRef, `${DB_NODE}/recoveryExams/${studentKey}`));
+      if (snap.exists()) {
+        existingExam = snap.val();
+        saveToLocalCache(`recoveryExam_${studentKey}`, existingExam);
+      }
+    }
+
+    if (existingExam) {
+      showRecoveryResultCard(existingExam, true);
+      return;
+    }
+
+    const confirmStart = confirm(
+      `Olá, ${selectedStudent}!\n\n` +
+      `Você está prestes a iniciar a Recuperação de Estudos — Bloco 2 (25 questões, valor 5,0 pontos).\n\n` +
+      `REGRAS DE SEGURANÇA:\n` +
+      `• Não saia desta aba ou janela durante a prova.\n` +
+      `• Cópia e atalhos de inspeção estão bloqueados.\n` +
+      `• Ao atingir 3 saídas de foco/aba, a prova será encerrada e enviada automaticamente.\n\n` +
+      `Deseja iniciar agora?`
+    );
+
+    if (!confirmStart) return;
+
+    // Sorteia 25 questões e embaralha alternativas
+    examState = {
+      active: true,
+      student: selectedStudent,
+      studentKey: studentKey,
+      questions: draw25RandomizedQuestions(),
+      infractions: 0,
+      maxInfractions: 3,
+      submitting: false,
+      startedAt: new Date().toISOString()
+    };
+
+    renderRecoveryExamUI();
+    activateAntiCheatGuards();
+  } catch (err) {
+    console.error("Erro ao iniciar recuperação:", err);
+    alert("Erro ao iniciar a prova. Verifique sua conexão e tente novamente.");
+  }
+}
+
+function renderRecoveryExamUI() {
+  document.getElementById("cardLogin").style.display = "none";
+  const btnAdmin = document.getElementById("btnAdminAccess");
+  if (btnAdmin) btnAdmin.style.display = "none";
+
+  const mainEl = document.querySelector("main");
+  let examCard = document.getElementById("cardRecoveryExam");
+  if (!examCard) {
+    examCard = document.createElement("div");
+    examCard.className = "card";
+    examCard.id = "cardRecoveryExam";
+    mainEl.appendChild(examCard);
+  }
+  examCard.style.display = "block";
+  examCard.style.userSelect = "none";
+  examCard.style.webkitUserSelect = "none";
+
+  const questionsHTML = examState.questions.map((qObj, qIdx) => {
+    const letters = ["A", "B", "C", "D"];
+    const optsHTML = qObj.options.map((opt, oIdx) => `
+      <label class="option-label" style="align-items: flex-start;">
+        <input type="radio" name="rec_q_${qIdx}" value="${oIdx}" onchange="updateRecoveryProgress()" style="margin-top: 4px;">
+        <span><strong>${letters[oIdx]})</strong> ${escapeHtml(opt.text)}</span>
+      </label>
+    `).join("");
+
+    return `
+      <div class="card question-card" id="q_block_${qIdx}">
+        <div class="question-title">
+          <span style="color: var(--primary-color); font-weight: 800;">Questão ${qObj.number} de 25:</span> ${escapeHtml(qObj.question)}
+        </div>
+        <div class="options-group">
+          ${optsHTML}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  examCard.innerHTML = `
+    <div style="position: sticky; top: 0; z-index: 50; background: #fff; padding: 12px 15px; border: 1px solid #dcdfe6; border-left: 5px solid var(--primary-color); border-radius: 8px; margin-bottom: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.08); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <div style="font-weight: 700; color: var(--accent-color); font-size: 1rem;">
+          📝 Recuperação Bloco 2 — ${escapeHtml(examState.student)}
+        </div>
+        <div style="font-size: 0.85rem; color: #555;" id="recoveryProgressLabel">
+          Respondidas: 0 / 25 questões (Valor: 5,0 pts)
+        </div>
+      </div>
+      <div id="antiCheatBadge" style="font-size: 0.82rem; font-weight: 700; padding: 6px 12px; border-radius: 20px; background: #eafaf1; color: #1e8449; border: 1px solid #a9dfbf;">
+        🛡️ Monitoramento Ativo | Infrações: 0 / 3
+      </div>
+    </div>
+
+    <form id="recoveryExamForm">
+      ${questionsHTML}
+      <button type="submit" class="btn-primary" id="btnSubmitRecovery" style="margin-top: 20px; padding: 15px; font-size: 1.05rem;">
+        Finalizar e Entregar Prova
+      </button>
+    </form>
+  `;
+
+  document.getElementById("recoveryExamForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const answeredCount = document.querySelectorAll("#recoveryExamForm input[type='radio']:checked").length;
+    if (answeredCount < 25) {
+      const ok = confirm(
+        `Você respondeu ${answeredCount} de 25 questões.\nQuestões em branco receberão 0,0 ponto.\n\nDeseja finalizar e enviar mesmo assim?`
+      );
+      if (!ok) return;
+    }
+    await finalizeRecoveryExam("manual");
+  });
+
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+window.updateRecoveryProgress = function() {
+  const answeredCount = document.querySelectorAll("#recoveryExamForm input[type='radio']:checked").length;
+  const lbl = document.getElementById("recoveryProgressLabel");
+  if (lbl) {
+    lbl.textContent = `Respondidas: ${answeredCount} / 25 questões (Valor: 5,0 pts)`;
+  }
+};
+
+// ==========================================
+// 5.2 SISTEMA ANTI-COLA (FOCO, ABA, CLIPBOARD E TECLAS)
+// ==========================================
+function handleVisibilityOrBlurViolation(reason) {
+  if (!examState.active || examState.submitting) return;
+
+  examState.infractions += 1;
+  const badge = document.getElementById("antiCheatBadge");
+  if (badge) {
+    badge.textContent = `🚨 Infrações: ${examState.infractions} / ${examState.maxInfractions}`;
+    badge.style.background = "#fdedec";
+    badge.style.color = "#c0392b";
+    badge.style.borderColor = "#f5b7b1";
+  }
+
+  if (examState.infractions >= examState.maxInfractions) {
+    alert(
+      `🚨 LIMITE DE INFRAÇÕES ATINGIDO (${examState.infractions}/${examState.maxInfractions})!\n\n` +
+      `Você saiu da aba ou janela da prova repetidamente (${reason}).\n` +
+      `Sua prova foi encerrada e enviada automaticamente agora.`
+    );
+    finalizeRecoveryExam("bloqueio_anticola");
+  } else {
+    alert(
+      `⚠️ ALERTA ANTI-COLA — INFRAÇÃO ${examState.infractions} DE ${examState.maxInfractions}!\n\n` +
+      `Motivo: ${reason}.\n` +
+      `Não saia desta aba nem clique fora da janela da prova. Na 3ª infração a prova será encerrada e enviada automaticamente!`
+    );
+  }
+}
+
+function onVisibilityChange() {
+  if (document.hidden) {
+    handleVisibilityOrBlurViolation("Troca de aba ou minimização do navegador");
+  }
+}
+
+function onWindowBlur() {
+  // Evita disparo duplicado imediato se visibilitychange já disparou no mesmo milissegundo
+  if (!document.hidden) {
+    handleVisibilityOrBlurViolation("Saída de foco da janela da prova");
+  }
+}
+
+function onBlockClipboard(e) {
+  if (!examState.active) return;
+  e.preventDefault();
+}
+
+function onBlockCheatKeys(e) {
+  if (!examState.active) return;
+  const key = e.key.toLowerCase();
+  if (
+    e.key === "F12" ||
+    (e.ctrlKey && ["c", "x", "v", "u", "s", "p", "a"].includes(key)) ||
+    (e.ctrlKey && e.shiftKey && ["i", "j", "c"].includes(key)) ||
+    (e.metaKey && ["c", "x", "v", "u", "s", "p", "a"].includes(key))
+  ) {
+    e.preventDefault();
+  }
+}
+
+function activateAntiCheatGuards() {
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("blur", onWindowBlur);
+  document.addEventListener("copy", onBlockClipboard);
+  document.addEventListener("cut", onBlockClipboard);
+  document.addEventListener("paste", onBlockClipboard);
+  document.addEventListener("contextmenu", onBlockClipboard);
+  document.addEventListener("keydown", onBlockCheatKeys);
+
+  // Tenta entrar em tela cheia se permitido pelo navegador
+  try {
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  } catch (_) {}
+}
+
+function deactivateAntiCheatGuards() {
+  examState.active = false;
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  window.removeEventListener("blur", onWindowBlur);
+  document.removeEventListener("copy", onBlockClipboard);
+  document.removeEventListener("cut", onBlockClipboard);
+  document.removeEventListener("paste", onBlockClipboard);
+  document.removeEventListener("contextmenu", onBlockClipboard);
+  document.removeEventListener("keydown", onBlockCheatKeys);
+
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch (_) {}
+}
+
+async function finalizeRecoveryExam(reason = "manual") {
+  if (examState.submitting) return;
+  examState.submitting = true;
+  deactivateAntiCheatGuards();
+
+  let correctCount = 0;
+  let answeredCount = 0;
+
+  examState.questions.forEach((qObj, qIdx) => {
+    const checked = document.querySelector(`input[name="rec_q_${qIdx}"]:checked`);
+    if (checked) {
+      answeredCount++;
+      const chosenIdx = Number(checked.value);
+      if (qObj.options[chosenIdx] && qObj.options[chosenIdx].isCorrect) {
+        correctCount++;
+      }
+    }
+  });
+
+  // 25 questões * 0.2 pt = 5.0 pontos máximos
+  const rawScore = correctCount * 0.2;
+  const finalScore = parseFloat(formatOneDecimal(rawScore));
+
+  const record = {
+    student: examState.student,
+    score: finalScore,
+    correctCount: correctCount,
+    totalQuestions: 25,
+    answeredCount: answeredCount,
+    infractions: examState.infractions,
+    submissionReason: reason,
+    startedAt: examState.startedAt,
+    finishedAt: new Date().toISOString()
+  };
+
+  saveToLocalCache(`recoveryExam_${examState.studentKey}`, record);
+
+  try {
+    await set(ref(database, `${DB_NODE}/recoveryExams/${examState.studentKey}`), record);
+  } catch (err) {
+    console.warn("Erro ao sincronizar recuperação no Firebase, salvo no cache local:", err);
+  }
+
+  showRecoveryResultCard(record, false);
+}
+
+function showRecoveryResultCard(record, alreadyDone) {
+  document.getElementById("cardLogin").style.display = "none";
+  const examCard = document.getElementById("cardRecoveryExam");
+  if (examCard) examCard.style.display = "none";
+  const btnAdmin = document.getElementById("btnAdminAccess");
+  if (btnAdmin) btnAdmin.style.display = "inline-block";
+
+  const mainEl = document.querySelector("main");
+  let resultCard = document.getElementById("cardRecoveryResult");
+  if (!resultCard) {
+    resultCard = document.createElement("div");
+    resultCard.className = "card";
+    resultCard.id = "cardRecoveryResult";
+    mainEl.appendChild(resultCard);
+  }
+
+  const passed = record.score >= 3.0;
+  const scoreColor = passed ? "#27ae60" : "#c0392b";
+  const reasonLabel = record.submissionReason === "bloqueio_anticola"
+    ? `<p style="color:#c0392b; font-weight:600; margin-top:8px;">⚠️ Prova encerrada automaticamente por atingir o limite de infrações de troca de aba/foco.</p>`
+    : "";
+
+  resultCard.style.display = "block";
+  resultCard.style.textAlign = "center";
+  resultCard.innerHTML = `
+    <h2 style="color: var(--accent-color); margin-bottom: 10px;">
+      ${alreadyDone ? "Recuperação Já Realizada" : "Prova de Recuperação Concluída!"}
+    </h2>
+    <p style="font-size: 1rem; color: #555; margin-bottom: 18px;">
+      Estudante: <strong>${escapeHtml(record.student)}</strong>
+    </p>
+    <div style="background: #f8f9fa; border: 2px solid ${scoreColor}; border-radius: 12px; padding: 22px; max-width: 360px; margin: 0 auto 18px;">
+      <div style="font-size: 0.9rem; color: #666; font-weight: 600;">Sua Nota na Recuperação (Bloco 2)</div>
+      <div style="font-size: 2.8rem; font-weight: 800; color: ${scoreColor}; margin: 6px 0;">
+        ${formatOneDecimal(record.score)} <span style="font-size: 1.1rem; color: #777;">/ 5,0 pts</span>
+      </div>
+      <div style="font-size: 0.9rem; color: #444;">
+        Acertos: <strong>${record.correctCount}</strong> de <strong>${record.totalQuestions}</strong> questões
+      </div>
+      ${record.infractions > 0 ? `<div style="font-size: 0.82rem; color: #c0392b; margin-top: 6px;">Alertas de foco registrados: ${record.infractions}</div>` : ""}
+    </div>
+    ${reasonLabel}
+    <p style="margin-top: 12px; color: #7f8c8d; font-size: 0.9rem;">
+      Sua nota foi registrada no sistema do Prof. Marcelo.
+    </p>
+    <button type="button" class="btn-primary" style="max-width: 280px; margin: 20px auto 0;" onclick="window.location.reload()">
+      Voltar ao Início
+    </button>
+  `;
+}
+
+// ==========================================
 // 6. ÁREA DO PROFESSOR (ADMIN)
 // ==========================================
 function initAdminPage() {
@@ -329,7 +1242,20 @@ function initAdminPage() {
     });
   }
 
+  // Garante a coluna de Recuperação B2 no cabeçalho da tabela sem mexer no admin.html
+  ensureRecoveryTableHeader();
+
   loadAdminDashboard();
+}
+
+function ensureRecoveryTableHeader() {
+  const headerRow = document.querySelector("#adminTable thead tr");
+  if (!headerRow || document.getElementById("thRecoveryB2")) return;
+
+  const th = document.createElement("th");
+  th.id = "thRecoveryB2";
+  th.textContent = "Recuperação B2 (5.0)";
+  headerRow.appendChild(th);
 }
 
 async function loadAdminDashboard() {
@@ -342,14 +1268,17 @@ async function loadAdminDashboard() {
       globalTeams = data.teams || {};
       globalTeacherEvals = data.teacherEvals || {};
       globalPeerEvals = data.peerEvals || {};
+      globalRecoveryExams = data.recoveryExams || {};
 
       saveToLocalCache("teams", globalTeams);
       saveToLocalCache("teacherEvals", globalTeacherEvals);
       saveToLocalCache("peerEvals", globalPeerEvals);
+      saveToLocalCache("recoveryExams", globalRecoveryExams);
     } else {
       globalTeams = getFromLocalCache("teams") || {};
       globalTeacherEvals = getFromLocalCache("teacherEvals") || {};
       globalPeerEvals = getFromLocalCache("peerEvals") || {};
+      globalRecoveryExams = getFromLocalCache("recoveryExams") || {};
     }
 
     renderTeamsConfig();
@@ -359,6 +1288,7 @@ async function loadAdminDashboard() {
     globalTeams = getFromLocalCache("teams") || {};
     globalTeacherEvals = getFromLocalCache("teacherEvals") || {};
     globalPeerEvals = getFromLocalCache("peerEvals") || {};
+    globalRecoveryExams = getFromLocalCache("recoveryExams") || {};
 
     renderTeamsConfig();
     renderTeacherEvals();
@@ -535,36 +1465,29 @@ function splitTopLevelCsv(str) {
 
 function normalizeSQL(sql) {
   let clean = sql
-    // Remove comentários de linha e de bloco
     .replace(/--.*$/gm, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    // Remove comandos de banco/esquema não suportados em memória
     .replace(/CREATE\s+DATABASE[\s\S]*?;/gi, "")
     .replace(/USE\s+[\w`"]+;/gi, "")
     .replace(/SET\s+[\w_]+\s*=[\s\S]*?;/gi, "")
-    // Normaliza tipos auto-incrementais (MySQL e PostgreSQL)
     .replace(/INT\s+PRIMARY\s+KEY\s+AUTO_INCREMENT/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
     .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTO_INCREMENT/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
     .replace(/AUTO_INCREMENT/gi, "AUTOINCREMENT")
     .replace(/BIGSERIAL\s+PRIMARY\s+KEY/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
     .replace(/SERIAL\s+PRIMARY\s+KEY/gi, "INTEGER PRIMARY KEY AUTOINCREMENT")
-    // Normaliza tipos de data/hora e funções do PostgreSQL
     .replace(/TIMESTAMPTZ\s*(\(\d+\))?/gi, "TIMESTAMP")
     .replace(/TIMESTAMP\s*\(\d+\)/gi, "TIMESTAMP")
     .replace(/NOW\s*\(\s*\)/gi, "CURRENT_TIMESTAMP")
     .replace(/([+-])\s*INTERVAL\s*'[^']+'/gi, "")
-    // Normaliza operadores e casts específicos do PostgreSQL
     .replace(/::\s*\w+(\s*\([^)]+\))?/gi, "")
     .replace(/\bILIKE\b/gi, "LIKE")
     .replace(/ON\s+CONFLICT\s*\([^)]+\)\s*DO\s+NOTHING/gi, "")
-    // Normaliza opções de tabela do MySQL
     .replace(/ENGINE\s*=\s*\w+/gi, "")
     .replace(/DEFAULT\s+CHARSET\s*=\s*\w+/gi, "")
     .replace(/COLLATE\s*=?\s*[\w_]+/gi, "")
     .replace(/UNSIGNED/gi, "")
     .replace(/ENUM\s*\([^)]+\)/gi, "TEXT");
 
-  // Converte sintaxe PostgreSQL: FROM (VALUES (...), (...)) AS alias(col1, col2, ...)
   clean = clean.replace(
     /FROM\s*\(\s*VALUES\s*([\s\S]*?)\)\s*AS\s+(\w+)\s*\(([^)]+)\)/gi,
     (match, valuesBlock, aliasName, colsList) => {
@@ -634,7 +1557,6 @@ function runSqlAudit(filesMap) {
   const foundNames = Object.keys(filesMap);
   logs.push(`📁 Arquivos identificados: ${foundNames.length > 0 ? foundNames.join(", ") : "Nenhum arquivo .sql"}`);
 
-  // Critério 1: DDL / Modelagem (schema.sql)
   if (!schemaRaw) {
     logs.push("❌ [C1 - DDL: 0,0 pt] Arquivo 'schema.sql' não encontrado na raiz.");
     db.close();
@@ -672,7 +1594,6 @@ function runSqlAudit(filesMap) {
     return { total: 0.0, logs };
   }
 
-  // Critério 2: Chaves Estrangeiras (Foreign Keys)
   for (const t of tables) {
     const fkInfo = db.exec(`PRAGMA foreign_key_list(${t});`);
     if (fkInfo.length > 0) {
@@ -690,7 +1611,6 @@ function runSqlAudit(filesMap) {
     logs.push(`❌ [C2 - Chaves Estrangeiras: 0,0 pt] Nenhuma FOREIGN KEY declarada.`);
   }
 
-  // Critério 3: Regras de Negócio AUTORIZA_CESF
   if (!tabelaAutorizacao) {
     logs.push(`❌ [C3 - Regras CESF: 0,0 pt] Tabela 'autorizacoes' não identificada.`);
   } else {
@@ -720,7 +1640,6 @@ function runSqlAudit(filesMap) {
     }
   }
 
-  // Critério 4: Povoamento (seed.sql)
   if (!seedRaw) {
     logs.push(`❌ [C4 - Seed: 0,0 pt] Arquivo 'seed.sql' não encontrado.`);
   } else {
@@ -746,7 +1665,6 @@ function runSqlAudit(filesMap) {
     }
   }
 
-  // Critério 5: Consultas (queries.sql)
   if (!queriesRaw) {
     logs.push(`❌ [C5 - Queries: 0,0 pt] Arquivo 'queries.sql' não encontrado.`);
   } else {
@@ -902,7 +1820,6 @@ function renderTeacherEvals() {
     return;
   }
 
-  // Barra de ação exclusiva da Aba Fase 2 para limpar apenas a Fase 2
   if (activePhaseTab === 2) {
     const phase2Toolbar = document.createElement("div");
     phase2Toolbar.style.cssText = "display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#fff8e7; border:1px solid #f39c12; padding:12px 16px; border-radius:8px; margin-bottom:18px;";
@@ -1138,8 +2055,10 @@ window.saveTeacherEval = async function(teamKey) {
   }
 };
 
-// ---- RELATÓRIO CONSOLIDADO ----
+// ---- RELATÓRIO CONSOLIDADO (COM COLUNA DE RECUPERAÇÃO B2) ----
 function renderConsolidatedReport() {
+  ensureRecoveryTableHeader();
+
   const tbody = document.querySelector("#adminTable tbody");
   tbody.innerHTML = "";
 
@@ -1179,6 +2098,15 @@ function renderConsolidatedReport() {
 
     const finalScoreNum = Math.max(0, tEval.totalTeamScore - avgDeduction);
 
+    // Nota da Recuperação do Bloco 2 (se realizada)
+    const recExam = globalRecoveryExams[studentKey];
+    let recCellHTML = `<span style="color:#95a5a6;">—</span>`;
+    if (recExam && typeof recExam.score === "number") {
+      const recColor = recExam.score >= 3.0 ? "#27ae60" : "#c0392b";
+      const infTag = recExam.infractions > 0 ? ` <small title="Alertas de foco">(${recExam.infractions}⚠)</small>` : "";
+      recCellHTML = `<strong style="color:${recColor};">${formatOneDecimal(recExam.score)}</strong>${infTag}`;
+    }
+
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td><strong>${student}</strong></td>
@@ -1189,6 +2117,7 @@ function renderConsolidatedReport() {
       <td><strong>${formatOneDecimal(tEval.totalTeamScore)}</strong></td>
       <td style="color: ${avgDeduction > 0 ? '#c0392b' : '#27ae60'};">-${formatOneDecimal(avgDeduction)}</td>
       <td style="font-weight: bold; font-size: 1.05rem; color: var(--primary-color);">${formatOneDecimal(finalScoreNum)}</td>
+      <td>${recCellHTML}</td>
     `;
     tbody.appendChild(tr);
   });
@@ -1197,12 +2126,12 @@ function renderConsolidatedReport() {
 // ---- EXPORTAÇÕES (CSV E PDF) ----
 function exportToCSV() {
   let csvContent = "\uFEFF";
-  csvContent += "Estudante;Equipe;Etapa 1 (Mockup);Etapa 2 (Banco);Etapa 3 (MVP);Nota Equipe;Redutor Pares;Nota Final Individual\n";
+  csvContent += "Estudante;Equipe;Etapa 1 (Mockup);Etapa 2 (Banco);Etapa 3 (MVP);Nota Equipe;Redutor Pares;Nota Final Individual;Recuperacao Bloco 2 (5.0)\n";
 
   const rows = document.querySelectorAll("#adminTable tbody tr");
   rows.forEach(r => {
     const cols = r.querySelectorAll("td");
-    if (cols.length >= 8) {
+    if (cols.length >= 9) {
       const line = Array.from(cols).map(c => `"${c.innerText.trim()}"`).join(";");
       csvContent += line + "\n";
     }
@@ -1238,7 +2167,7 @@ function exportToPDF() {
 
 // ---- RESET GERAL ----
 async function resetDatabase() {
-  const confirmPass = prompt("ATENÇÃO: Isso apagará TODOS os registros de equipes, notas e avaliações do Firebase e LocalStorage!\nDigite a senha do admin para confirmar:");
+  const confirmPass = prompt("ATENÇÃO: Isso apagará TODOS os registros de equipes, notas, recuperações e avaliações do Firebase e LocalStorage!\nDigite a senha do admin para confirmar:");
   
   if (confirmPass === "masaju1820") {
     try {
