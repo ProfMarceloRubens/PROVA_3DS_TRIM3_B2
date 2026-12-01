@@ -530,7 +530,8 @@ let examState = {
   infractions: 0,
   maxInfractions: 3,
   submitting: false,
-  startedAt: null
+  startedAt: null,
+  graceUntil: 0
 };
 
 // ==========================================
@@ -550,6 +551,14 @@ function getFromLocalCache(key) {
     return item ? JSON.parse(item) : null;
   } catch (e) {
     return null;
+  }
+}
+
+function removeFromLocalCache(key) {
+  try {
+    localStorage.removeItem(`${DB_NODE}_${key}`);
+  } catch (e) {
+    console.warn("Erro ao remover item do cache local:", e);
   }
 }
 
@@ -649,7 +658,6 @@ function injectActivitySelector() {
   const studentSelect = document.getElementById("studentSelect");
   if (!cardLogin || !btnStart || !studentSelect) return;
 
-  // Atualiza descrição inicial
   const introP = cardLogin.querySelector("p");
   if (introP) {
     introP.innerHTML = `Selecione seu nome e escolha a atividade desejada no sistema <strong>AUTORIZA_CESF</strong>.`;
@@ -895,15 +903,22 @@ async function startRecoveryExam(selectedStudent) {
   const studentKey = sanitizeKey(selectedStudent);
 
   try {
-    // Verifica se o aluno já realizou a recuperação (LocalStorage + Firebase)
-    let existingExam = getFromLocalCache(`recoveryExam_${studentKey}`);
-    if (!existingExam) {
-      const dbRef = ref(database);
+    const dbRef = ref(database);
+
+    // 1. Consulta o Firebase primeiro (fonte oficial) para saber se já existe nota ou se o professor resetou
+    let existingExam = null;
+    try {
       const snap = await get(child(dbRef, `${DB_NODE}/recoveryExams/${studentKey}`));
       if (snap.exists()) {
         existingExam = snap.val();
         saveToLocalCache(`recoveryExam_${studentKey}`, existingExam);
+      } else {
+        // Se NÃO existe no Firebase (porque o professor resetou), limpa o cache local antigo do aluno!
+        removeFromLocalCache(`recoveryExam_${studentKey}`);
       }
+    } catch (netErr) {
+      // Fallback apenas se o aluno estiver sem internet
+      existingExam = getFromLocalCache(`recoveryExam_${studentKey}`);
     }
 
     if (existingExam) {
@@ -932,7 +947,8 @@ async function startRecoveryExam(selectedStudent) {
       infractions: 0,
       maxInfractions: 3,
       submitting: false,
-      startedAt: new Date().toISOString()
+      startedAt: new Date().toISOString(),
+      graceUntil: Date.now() + 2500 // 2,5s de carência para transição de tela cheia/diálogo
     };
 
     renderRecoveryExamUI();
@@ -1008,6 +1024,8 @@ function renderRecoveryExamUI() {
     e.preventDefault();
     const answeredCount = document.querySelectorAll("#recoveryExamForm input[type='radio']:checked").length;
     if (answeredCount < 25) {
+      // Estende brevemente a carência durante o diálogo nativo confirm()
+      examState.graceUntil = Date.now() + 1500;
       const ok = confirm(
         `Você respondeu ${answeredCount} de 25 questões.\nQuestões em branco receberão 0,0 ponto.\n\nDeseja finalizar e enviar mesmo assim?`
       );
@@ -1032,6 +1050,7 @@ window.updateRecoveryProgress = function() {
 // ==========================================
 function handleVisibilityOrBlurViolation(reason) {
   if (!examState.active || examState.submitting) return;
+  if (Date.now() < examState.graceUntil) return;
 
   examState.infractions += 1;
   const badge = document.getElementById("antiCheatBadge");
@@ -1050,6 +1069,7 @@ function handleVisibilityOrBlurViolation(reason) {
     );
     finalizeRecoveryExam("bloqueio_anticola");
   } else {
+    examState.graceUntil = Date.now() + 1500;
     alert(
       `⚠️ ALERTA ANTI-COLA — INFRAÇÃO ${examState.infractions} DE ${examState.maxInfractions}!\n\n` +
       `Motivo: ${reason}.\n` +
@@ -1065,7 +1085,6 @@ function onVisibilityChange() {
 }
 
 function onWindowBlur() {
-  // Evita disparo duplicado imediato se visibilitychange já disparou no mesmo milissegundo
   if (!document.hidden) {
     handleVisibilityOrBlurViolation("Saída de foco da janela da prova");
   }
@@ -1098,7 +1117,6 @@ function activateAntiCheatGuards() {
   document.addEventListener("contextmenu", onBlockClipboard);
   document.addEventListener("keydown", onBlockCheatKeys);
 
-  // Tenta entrar em tela cheia se permitido pelo navegador
   try {
     if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
@@ -1242,10 +1260,28 @@ function initAdminPage() {
     });
   }
 
+  // Injeta botão para resetar TODAS as recuperações da turma mantendo equipes e notas
+  injectResetAllRecoveryButton();
+
   // Garante a coluna de Recuperação B2 no cabeçalho da tabela sem mexer no admin.html
   ensureRecoveryTableHeader();
 
   loadAdminDashboard();
+}
+
+function injectResetAllRecoveryButton() {
+  const btnResetAll = document.getElementById("btnResetData");
+  if (!btnResetAll || document.getElementById("btnResetAllRecoveries")) return;
+
+  const btn = document.createElement("button");
+  btn.id = "btnResetAllRecoveries";
+  btn.className = "btn-primary";
+  btn.style.width = "auto";
+  btn.style.backgroundColor = "#8e44ad";
+  btn.textContent = "🔄 Resetar Todas as Recs (B2)";
+  btn.addEventListener("click", resetAllRecoveryExams);
+
+  btnResetAll.parentNode.insertBefore(btn, btnResetAll);
 }
 
 function ensureRecoveryTableHeader() {
@@ -1254,8 +1290,54 @@ function ensureRecoveryTableHeader() {
 
   const th = document.createElement("th");
   th.id = "thRecoveryB2";
-  th.textContent = "Recuperação B2 (5.0)";
+  th.textContent = "Recuperação B2 (5.0) / Ação";
   headerRow.appendChild(th);
+}
+
+// ---- RESETAR RECUPERAÇÃO INDIVIDUAL OU GERAL ----
+window.resetSingleRecoveryExam = async function(studentName) {
+  const studentKey = sanitizeKey(studentName);
+  const ok = confirm(
+    `Deseja resetar a tentativa de Recuperação (Bloco 2) do(a) estudante:\n\n` +
+    `👉 ${studentName}\n\n` +
+    `Após confirmar, o(a) estudante poderá acessar imediatamente e realizar a prova novamente.`
+  );
+  if (!ok) return;
+
+  try {
+    await remove(ref(database, `${DB_NODE}/recoveryExams/${studentKey}`));
+    delete globalRecoveryExams[studentKey];
+    removeFromLocalCache(`recoveryExam_${studentKey}`);
+    saveToLocalCache("recoveryExams", globalRecoveryExams);
+
+    alert(`Tentativa de recuperação de ${studentName} resetada com sucesso! Já está liberada para o estudante.`);
+    renderConsolidatedReport();
+  } catch (err) {
+    console.error("Erro ao resetar recuperação individual:", err);
+    alert("Erro ao conectar ao Firebase para resetar a tentativa: " + err.message);
+  }
+};
+
+async function resetAllRecoveryExams() {
+  const ok = confirm(
+    "ATENÇÃO: Deseja resetar TODAS as tentativas de Recuperação (Bloco 2) de todos os estudantes?\n\n" +
+    "✅ As equipes e as notas das Etapas 1, 2 e 3 serão mantidas.\n" +
+    "🔄 Todos os estudantes poderão fazer a Recuperação novamente."
+  );
+  if (!ok) return;
+
+  try {
+    await remove(ref(database, `${DB_NODE}/recoveryExams`));
+    globalRecoveryExams = {};
+    studentList.forEach(s => removeFromLocalCache(`recoveryExam_${sanitizeKey(s)}`));
+    saveToLocalCache("recoveryExams", {});
+
+    alert("Todas as tentativas de Recuperação (Bloco 2) foram resetadas e liberadas!");
+    renderConsolidatedReport();
+  } catch (err) {
+    console.error("Erro ao resetar recuperações:", err);
+    alert("Erro ao resetar recuperações no Firebase: " + err.message);
+  }
 }
 
 async function loadAdminDashboard() {
@@ -2055,7 +2137,7 @@ window.saveTeacherEval = async function(teamKey) {
   }
 };
 
-// ---- RELATÓRIO CONSOLIDADO (COM COLUNA DE RECUPERAÇÃO B2) ----
+// ---- RELATÓRIO CONSOLIDADO (COM COLUNA DE RECUPERAÇÃO B2 + BOTÃO DE RESET INDIVIDUAL) ----
 function renderConsolidatedReport() {
   ensureRecoveryTableHeader();
 
@@ -2098,13 +2180,20 @@ function renderConsolidatedReport() {
 
     const finalScoreNum = Math.max(0, tEval.totalTeamScore - avgDeduction);
 
-    // Nota da Recuperação do Bloco 2 (se realizada)
+    // Nota da Recuperação do Bloco 2 (se realizada) + botão para resetar tentativa individual
     const recExam = globalRecoveryExams[studentKey];
-    let recCellHTML = `<span style="color:#95a5a6;">—</span>`;
+    let recCellHTML = `<span style="color:#95a5a6;">Liberada</span>`;
     if (recExam && typeof recExam.score === "number") {
       const recColor = recExam.score >= 3.0 ? "#27ae60" : "#c0392b";
       const infTag = recExam.infractions > 0 ? ` <small title="Alertas de foco">(${recExam.infractions}⚠)</small>` : "";
-      recCellHTML = `<strong style="color:${recColor};">${formatOneDecimal(recExam.score)}</strong>${infTag}`;
+      recCellHTML = `
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span><strong style="color:${recColor};">${formatOneDecimal(recExam.score)}</strong>${infTag}</span>
+          <button type="button" onclick="resetSingleRecoveryExam('${student.replace(/'/g, "\\'")}')" title="Resetar tentativa e liberar prova novamente" style="background:#e67e22; color:#fff; border:none; border-radius:4px; padding:3px 7px; font-size:0.75rem; font-weight:600; cursor:pointer;">
+            🔄 Resetar
+          </button>
+        </div>
+      `;
     }
 
     const tr = document.createElement("tr");
@@ -2132,7 +2221,14 @@ function exportToCSV() {
   rows.forEach(r => {
     const cols = r.querySelectorAll("td");
     if (cols.length >= 9) {
-      const line = Array.from(cols).map(c => `"${c.innerText.trim()}"`).join(";");
+      const line = Array.from(cols).map((c, idx) => {
+        if (idx === 8) {
+          // Extrai apenas a nota ou status sem o texto do botão Resetar
+          const rawText = c.innerText.replace("🔄 Resetar", "").trim();
+          return `"${rawText}"`;
+        }
+        return `"${c.innerText.trim()}"`;
+      }).join(";");
       csvContent += line + "\n";
     }
   });
